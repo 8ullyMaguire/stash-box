@@ -60,13 +60,13 @@ CREATE TABLE instances (
     fingerprint TEXT NOT NULL UNIQUE,
 
     name TEXT NOT NULL,
-    -- A capability profile, per SPEC §1.2. NOT NULL with a default rather than
+    -- A capability profile, per SPEC §7.2. NOT NULL with a default rather than
     -- nullable: an instance with no published profile cannot be peered, and
     -- "absent" and "publishes nothing" are the same state.
     capability_profile JSONB NOT NULL DEFAULT '{}'::jsonb,
     trust_thresholds JSONB NOT NULL DEFAULT '{}'::jsonb,
 
-    -- Federation keys: signed public keys for metadata authentication (§1.2).
+    -- Federation keys: signed public keys for metadata authentication (§7.2).
     -- An ARRAY because keys rotate, and a single key column cannot represent a
     -- rotation without either losing history or overwriting the past.
     federation_keys JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -80,7 +80,7 @@ CREATE TABLE instances (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- A taste vector is high-dimensional and instance-defined (§1.2), so it is NOT
+-- A taste vector is high-dimensional and instance-defined (§7.2), so it is NOT
 -- a fixed-width float array. Stored as JSONB with a dimension recorded alongside,
 -- because cosine similarity between vectors of different dimensions is undefined
 -- and silently wrong rather than an error.
@@ -255,7 +255,7 @@ CREATE TABLE preservation_policies (
     storage_budget_bytes BIGINT,
     bandwidth_budget_bytes BIGINT,
     retention_days INTEGER,  -- NULL is indefinite, which is the default
-    -- Per-entity overrides ALWAYS take precedence (§4.1).
+    -- Per-entity overrides ALWAYS take precedence (§7.18.4).
     overrides JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 ```
@@ -268,7 +268,7 @@ a bug.
 - `TestReplicasBelowTheMinimumRaiseAPreservationAlert`
 - `TestTheDefaultMinimumIsThreeAndIsOverridableInBothDirections` — a mutation
   raising the CHECK to `>= 3` must fail this
-- `TestAPerSceneOverrideBeatsTheInstanceDefault` — §4.1's precedence rule
+- `TestAPerSceneOverrideBeatsTheInstanceDefault` — §7.18.4's precedence rule
 - `TestManifestAndContentHashesAreBothRecordedAndDistinct` — a single-column
   implementation must fail this
 

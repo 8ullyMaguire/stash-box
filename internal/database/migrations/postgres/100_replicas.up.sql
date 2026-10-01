@@ -1,5 +1,5 @@
 -- Content plane: replicas, preservation policy, and preservation alerts.
--- Phase 4 Step 5 (SPEC §7.18.2, §7.3, §4.1).
+-- Phase 4 Step 5 (SPEC §7.18.2, §7.3, §7.18.4).
 --
 -- TWO HASHES, and that is not redundancy:
 --
@@ -129,7 +129,7 @@ CREATE TABLE "preservation_policies" (
         CONSTRAINT "preservation_policies_retention_positive"
             CHECK ("retention_days" IS NULL OR "retention_days" > 0),
 
-    -- Per-entity overrides. §4.1 makes these ALWAYS take precedence over the
+    -- Per-entity overrides. §7.18.4 makes these ALWAYS take precedence over the
     -- instance default, and "always" is why this is a column the resolver reads
     -- first rather than a table consulted only on a miss: a precedence rule that
     -- depends on lookup order is a precedence rule somebody will get wrong.

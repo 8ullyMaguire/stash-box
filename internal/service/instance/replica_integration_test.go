@@ -19,10 +19,10 @@ import (
 )
 
 // Phase 4 Step 5 integration tests: replicas, preservation policy, alerts
-// (SPEC §7.18.2, §7.3, §4.1).
+// (SPEC §7.18.2, §7.3, §7.18.4).
 //
 // The alert RULE is in replica_test.go and needs no database. What is here is the
-// part that cannot be tested any other way: §4.1's precedence is resolved in SQL,
+// part that cannot be tested any other way: §7.18.4's precedence is resolved in SQL,
 // and a precedence rule is only provable when the two sources can disagree.
 
 func svc5(t *testing.T) *instance.Service {
@@ -71,7 +71,7 @@ func makeScene(t *testing.T, ctx context.Context, label string) uuid.UUID {
 	return id
 }
 
-// §4.1: a per-entity override ALWAYS takes precedence over the instance default.
+// §7.18.4: a per-entity override ALWAYS takes precedence over the instance default.
 //
 // The distinguishing shape is a policy whose instance minimum and scene override
 // DISAGREE, in both directions. With only an effective value, "the override beat
@@ -265,7 +265,7 @@ func TestTheMeshWideDefaultLivesInTheQueryNotOnlyInTheGuard(t *testing.T) {
 			"Go guard would otherwise mask it, so a mutation to 0 here would be "+
 			"invisible to every behavioural test")
 	// And the chain must be override -> instance -> default, in that order, which is
-	// §4.1's precedence written once.
+	// §7.18.4's precedence written once.
 	ovrIdx := strings.Index(def, "'min_replicas'")
 	defIdx := strings.Index(def, "p.min_replicas")
 	assert.Greater(t, ovrIdx, -1, "the override term is present")

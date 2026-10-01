@@ -1,9 +1,9 @@
 // Content plane: replicas, preservation policy, and alerts. Phase 4 Step 5
-// (SPEC §7.18.2, §7.3, §4.1).
+// (SPEC §7.18.2, §7.3, §7.18.4).
 //
 // The two properties this file exists to keep:
 //
-//   - §4.1: a per-entity override ALWAYS takes precedence over the instance
+//   - §7.18.4: a per-entity override ALWAYS takes precedence over the instance
 //     default. Resolved in SQL (GetEffectiveMinReplicas) so the precedence rule
 //     is written once rather than in every caller.
 //   - §7.18.2: "If every replica of a scene disappears, the mesh raises a
@@ -67,7 +67,7 @@ type PreservationPolicy struct {
 	// preservation is not a countdown.
 	RetentionDays *int
 	// Overrides is the per-entity map. Read by GetEffectiveMinReplicas in SQL, not
-	// by callers, so §4.1's precedence is written once.
+	// by callers, so §7.18.4's precedence is written once.
 	Overrides map[string]any
 	UpdatedAt time.Time
 }
@@ -184,7 +184,7 @@ func (s *Service) DropReplica(ctx context.Context, receiver, scene, host uuid.UU
 	return count < required, nil
 }
 
-// EffectiveMinReplicas resolves §4.1's precedence for one scene at one receiver.
+// EffectiveMinReplicas resolves §7.18.4's precedence for one scene at one receiver.
 //
 // The SQL does the resolution; this is the typed edge around it. The interesting
 // property is that an instance with NO policy row still gets the mesh-wide default
