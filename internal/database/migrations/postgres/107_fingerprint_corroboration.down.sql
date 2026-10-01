@@ -1,0 +1,24 @@
+-- Fingerprint demand. Phase 3a (SPEC §7.24.5).
+--
+-- This migration creates nothing. It exists to record WHY 108 has to exist, because the
+-- constraint is invisible in the migration sequence and rediscovering it costs a debugging
+-- cycle every time.
+--
+-- The short version: sqlc parses migrations in LEXICAL filename order, so "107_" sorts
+-- BEFORE "34_fingerprints", and at that point sqlc's model of scene_fingerprints is the
+-- pre-34 shape from 01_initial -- no fingerprint_id column, no `fingerprints` table.
+-- golang-migrate runs them numerically and has no such problem. Both shapes were tried and
+-- both fail sqlc generation:
+--
+--   relation "fingerprints" does not exist        -- with the JOIN
+--   column reference "fingerprint_id" not found   -- without it
+--
+-- 60_popularity reads the same table and is fine, because "60" sorts after "34". The
+-- numbers are load-bearing and the sort is invisible.
+--
+-- A view written against the PRE-34 columns would satisfy sqlc and then FAIL AT RUNTIME,
+-- because 34 has already moved hash and algorithm into `fingerprints` by the time 107
+-- executes. A migration that passes the linter and dies on the second boot is worse than
+-- one that is not written, so 108 carries the schema instead.
+
+SELECT 1;

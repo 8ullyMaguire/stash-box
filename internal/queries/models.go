@@ -311,6 +311,15 @@ type Fingerprint struct {
 	Hash      int64  `db:"hash" json:"hash"`
 }
 
+// Per-fingerprint demand. holders is a LOWER BOUND on replicas (distinct submitters, not distinct copies). Carries no user, scene or path BY SCHEMA -- the column list is the boundary (SPEC §7.24.5). Refreshed, not computed per read.
+type FingerprintDemand struct {
+	FingerprintID int    `db:"fingerprint_id" json:"fingerprint_id"`
+	Algorithm     string `db:"algorithm" json:"algorithm"`
+	Hash          string `db:"hash" json:"hash"`
+	Holders       int64  `db:"holders" json:"holders"`
+	Scenes        int64  `db:"scenes" json:"scenes"`
+}
+
 type IdentificationCandidate struct {
 	ID          uuid.UUID     `db:"id" json:"id"`
 	QueryID     uuid.UUID     `db:"query_id" json:"query_id"`

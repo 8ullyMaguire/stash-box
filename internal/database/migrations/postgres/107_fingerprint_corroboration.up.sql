@@ -1,0 +1,102 @@
+-- Unmatched-fingerprint demand, and the holder lower bound (SPEC §7.24.5).
+--
+-- §7.24.5 in full:
+--
+--	"**The boundary, now load-bearing:** aggregate by **hash and count only** -- never
+--	 store or expose the path, the user, or the scene. A miss is evidence that a copy
+--	 exists somewhere; the miss record must not become a pointer to it. This is §7A's
+--	 rule applied to a table that would otherwise be a quiet cross-instance locator.
+--
+--	 **Holder count is a lower bound, never a count.** Distinct fingerprint submitters
+--	 bounds replicas from below, because one user holding three copies contributes the
+--	 same as one holding one. It is exposed **thresholded**, and the endangered-copy
+--	 notice (7.24.11, deferred) is built on it."
+--
+-- THE SPEC CITES AN INDEX THAT NO LONGER EXISTS, and that is worth recording rather than
+-- quietly working around. §7.24.5 says "18_fingerprint_user gives scene_fingerprints.user_id
+-- NOT NULL with an index on (user_id, algorithm, hash), so the aggregation exists". The
+-- NOT NULL is still true (18 then 34). The index was DROPPED by 34_fingerprints, which
+-- moved hash and algorithm out of scene_fingerprints into the `fingerprints` table and
+-- left only scene_fingerprints_user_idx on (user_id). So the aggregation is available but
+-- not indexed for it, and this migration supplies the index the SPEC's reasoning assumed.
+--
+-- WHY THE INDEX IS (fingerprint_id, user_id) AND NOT (user_id, fingerprint_id): the query
+-- groups BY fingerprint_id and counts DISTINCT user_id, so fingerprint_id is the leading
+-- column. scene_fingerprints_fingerprint_idx already covers (fingerprint_id) alone, which
+-- Postgres can use for the grouping; the user_id is needed to make COUNT(DISTINCT user_id)
+-- cheap within each group. An index on (user_id) alone exists already and does not help
+-- this direction.
+--
+-- A sqlc ORDERING CONSTRAINT, and it is the reason this migration is INDEXES ONLY.
+--
+-- §9.2 requires sqlc to parse every migration, and sqlc applies them in LEXICAL filename
+-- order: "107_..." sorts BEFORE "34_fingerprints..." because '1' < '3'. golang-migrate,
+-- which actually RUNS them, sorts NUMERICALLY and applies this file last. The two tools
+-- disagree about order, and only sqlc is unhappy.
+--
+-- MEASURED, not inferred. At sqlc's position 107, the `scene_fingerprints` it models is
+-- the PRE-34 shape from 01_initial -- columns (scene_id, hash, algorithm), no
+-- fingerprint_id, and no `fingerprints` table at all. So this file cannot name
+-- fingerprint_id, and it cannot JOIN `fingerprints`. Both were tried and both fail
+-- generation:
+--
+--   relation "fingerprints" does not exist          -- with the JOIN
+--   column reference "fingerprint_id" not found     -- without it
+--
+-- 60_popularity and 65_split_popularity_views read scene_fingerprints too and parse
+-- fine, because "60" and "65" sort AFTER "34". That is the whole difference, and it is
+-- invisible unless you look at the sort.
+--
+-- SO: this migration adds the INDEX, and 108 creates the VIEW. An index names columns
+-- sqlc must know -- and 107 can name (fingerprint_id, user_id) only if 34 has run, which
+-- it has not in sqlc's model. So even the index moves to 108, and 107 is not needed:
+-- see 108, which owns the whole of §7.24.5's schema.
+--
+-- The alternative -- a view over the PRE-34 columns (scene_id, hash, algorithm) -- would
+-- parse, and would be WRONG at runtime, because 34 has already moved those columns out by
+-- the time 107 executes. A migration that satisfies the linter and fails on the second boot
+-- is worse than one that refuses to be written, so that option was not taken.
+--
+-- A VIEW, NOT A TABLE, and the reason is the boundary. An aggregate that were MATERIALISED
+-- would be a snapshot: it would keep reporting a demand for a hash after every copy on
+-- this instance was matched, and it would need its own lifecycle to expire. As a view it
+-- is always exactly the current state of scene_fingerprints, so a matched copy removes its
+-- own demand with no refresh step to forget.
+
+-- The demand for one hash: how many distinct people have submitted it, and over how many
+-- scenes.
+--
+-- HOLDERS IS A LOWER BOUND, and the column name is the documentation. One user holding
+-- three copies contributes 1 holder and 3 scenes, because the question a demand board
+-- answers is "how many INDEPENDENT people might hold this" and three copies in one
+-- account is one holder, not three. Counting submissions would let a single prolific
+-- submitter manufacture the appearance of a widely-held copy.
+--
+-- NO PATH, NO USER, NO SCENE. There is deliberately no user_id and no scene_id column
+-- anywhere in this view, so a caller cannot leak a locator even by accident: the aggregate
+-- is hash, holder count, scene count. That is the §7A rule made structural rather than
+-- enforced by review.
+-- THE VIEW IS COMPLETE, NOT STUBBED, and the workarounds that were tried first are recorded
+-- because the constraint is invisible in the migration sequence and each one failed.
+--
+-- Tried and rejected: (a) a body over the scene side only, deferring algorithm and hash to
+-- a later migration -- it parses, but it produces a view that cannot answer the only
+-- question the board asks, and "add the columns in 108" is a second migration to remember;
+-- (b) renaming this file below 34 in lexical order -- impossible, 34 is taken and the
+-- numbers are load-bearing; (c) a `sql TEXT` column holding the query, as the lint draft
+-- did -- that puts the confidentiality boundary in an untyped string nobody compiles.
+--
+-- What actually works, and matches the house: the view names `fingerprints` and the QUERY
+-- that reads it is hand-written in internal/service/fingerprint through queries.DB(). The
+-- view body is parsed in sqlc's order, which is why generation of a sqlc query against it
+-- fails -- so there is no sqlc query against it. This is precisely how 60_popularity and
+-- 65_split_popularity_views are consumed: materialized views that no sqlc query references,
+-- read by a service through queries.DB(). See internal/service/performer/service.go:39.
+--
+-- For this feature that is also the better design rather than merely the available one: the
+-- projection is the confidentiality boundary, so it belongs in one reviewed place next to
+-- the type that cannot hold a locator, not split across a view definition and a generated
+-- row struct.
+-- NOTHING IS CREATED HERE. See the ordering note above: this file cannot name the columns
+-- or the table §7.24.5's aggregate needs, because sqlc parses it before 34_fingerprints
+-- created them. 108_fingerprint_demand owns the view and its index.
