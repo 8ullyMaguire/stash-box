@@ -114,15 +114,19 @@ if psql -h 127.0.0.1 -p 5436 -U postgres -d postgres -tAc \
     -c "CREATE EXTENSION IF NOT EXISTS pg_search; CREATE EXTENSION IF NOT EXISTS bktree;" \
     >/tmp/ext.log 2>&1
   applied=0
-  # Sort NUMERICALLY, not lexically. `*.up.sql` expands in shell order, and '1'
-  # sorts before '9', so 100_replicas runs BEFORE 09_image_data and 96_ never runs
-  # at all -- which the first version of this step reported as
+  # Sort with -V (VERSION SORT), not lexically and not `sort -t_ -k1,1n`.
+  #
+  # A shell glob puts 100_replicas before 09_image_data, so 96_instance_identity
+  # never ran and the failure read as a dependency violation that does not exist:
   #
   #   migration 100_replicas failed: relation "instances" does not exist
   #
-  # i.e. a real dependency violation that does not exist. golang-migrate orders by
-  # the numeric PREFIX, and so must this. `sort -t_ -k1,1n` is the fix.
-  mapfile -t MIGRATIONS < <(ls internal/database/migrations/postgres/*.up.sql | sort -t_ -k1,1n)
+  # The first fix here was `sort -t_ -k1,1n`, and it was a SILENT NO-OP: the
+  # separator between the number and the name is a DOT -- 100_replicas.up.sql -- not
+  # an underscore, so -t_ never split the field and -n applied to a field containing
+  # the whole path. Verified: `sort -V` puts 10_tag_categories in the tenth slot,
+  # where the other two do not.
+  mapfile -t MIGRATIONS < <(ls internal/database/migrations/postgres/*.up.sql | sort -V)
   total=${#MIGRATIONS[@]}
   for f in "${MIGRATIONS[@]}"; do
     n=$(basename "$f" .up.sql)
