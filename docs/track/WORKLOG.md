@@ -5877,3 +5877,95 @@ includes the citation audit (`every § reference in the code comments resolves t
 a heading in SPEC.md`) and the two named tests:
 `TestTheSyncPayloadNeverContainsContentBytes` and
 `TestTheAllocationPrefersMoreCompleteMetadata` (the latter now exists).
+
+---
+
+## Session 46 — Phase 4 Steps 6, 7, 7b, 8, and the DoD audit
+
+The four remaining steps of `feature-phase-4-federation-mesh`, and the phase's
+definition-of-done audit. Steps 6–8 plus 7b, migrations 101 and 102.
+
+**Commits:** `64db3470` Step 6 part 2, `bbf9fe32` Steps 7 and 8, `5c5eb1b0` Step 7b
+and the audit, `b94b13c3` and `225cfc39` the plan doc.
+
+### Two decisions, recorded because they are decisions
+
+**§7.18.3's inversion is a TIEBREAK, not a second weighted term.** "More complete
+metadata is preferred" folded into the score as another term would be a rounding
+error — any large enough enjoyment difference outweighs it. As a tiebreak inside a
+0.20 band it does what the sentence says: among *equally enjoyable* content, the
+better-curated one is placed.
+
+And the band is sized by ARITHMETIC, not taste: for the tiebreak ever to fire, the
+less-complete candidate must outscore the more-complete one, so completion's weight
+must be smaller than the enjoyment deficit the band forgives. The first version was
+0.01 against a weight of 0.5 — which made it **unreachable**, and removing it,
+inverting it, and zeroing it all SURVIVED. The band is 0.20.
+
+**§7.18.2's promotion is applied in the queue builder, not left to the caller.**
+"Promoted to the top" is not "weighted highly": an endangered scene inside a scoring
+function competes, and a scene that competes can still lose to a marginally higher
+score — precisely the case the sentence exists to prevent. The integration test is
+built so a score-based promotion fails: the endangered scene scores lower.
+
+### Six real defects, each found by a test that failed first
+
+1. `EffectiveWeight` returned 1.0 for an attestation citing no events.
+2. `LiveFor` honoured any decision that was not `reject`.
+3. The resolution ladder scored an absent timestamp as ancient.
+4. **Postgres orders NaN ABOVE Infinity**, so `score = score` **accepts** NaN —
+   measured, not assumed. A NaN score compares false against everything in Go, so
+   the ranking stops being a total order with no error anywhere.
+5. **A unique index does not constrain NULL keys.** The index meant to deduplicate
+   general storage contributions did nothing AND its upsert inserted a second row
+   instead of updating — worse than no index, because the query appeared to work.
+   `NULLS NOT DISTINCT` is the fix.
+6. `internalHostnames` carries a bare `metadata`, so a peer advertising the
+   capability `metadata` was refused by a path-marker guard. The shared guard is
+   NOT weakened; a closed vocabulary is checked by membership instead — which is
+   also stricter, refusing a well-formed unfamiliar tag the pattern allowed.
+
+### The gate caught three false failures that were the gate's own fault
+
+All three decision tests reported FAILED on the first gate run. Cause: I wrote the
+named-test step without `-p 1`. The harness drops all tables on entry to every
+package, so parallel packages corrupt each other and `internal/api` lost its
+schema. The same command with `-p 1` passes 34/34.
+
+**A gate that omits `-p 1` does not report on the code — it reports on itself.**
+This is now written into the skill, because the failure reads exactly like three
+broken tests.
+
+The same step also reported "could not create a fresh database (permission?)" for
+what was actually migration 56 failing on missing ParadeDB extensions. The loop
+reported the wrong cause because the extensions were never created first.
+
+### A citation audit that fails on its own report
+
+`scripts/dod_audit.py` checks that every `§` reference in Phase 4's files resolves
+to a heading in SPEC.md. It found two real misattributions — code citing section
+numbers that exist only in the *original proposal*, attributing a claim to a
+document that does not make it.
+
+Then it failed on my own DoD note, which described the finding by its numbers. An
+audit that can fail on its own report is an audit people disable; reworded to
+describe rather than quote.
+
+It also distinguishes inherited failures: migration 92 is absent because it was
+deleted upstream in `418bc701`, and reporting that as this phase's gap makes the
+audit useless rather than strict.
+
+### Also here
+
+A pre-existing DATA RACE in `client_test.go`'s `testResolver`, which incremented a
+counter from `Broadcast`'s per-peer goroutines. Production was fine, but a red
+`-race` is why nobody runs `-race`. Fixed; the package is clean.
+
+The GOAL file had grown six stacked "STATUS AS OF" blocks. Collapsed to one, with
+the standing constraints restated.
+
+### Final state
+
+8/8 steps. 32 unit packages, 34 integration packages, race-clean on the concurrent
+package. Four mutation sweeps at zero survivors (6/8/17/18 for steps 3/4/6/7b/8 —
+26 for step 6). DoD audit passes.
