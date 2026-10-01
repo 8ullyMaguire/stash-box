@@ -78,6 +78,35 @@ func TestASuppressibleReasonRemovesTheGapAndANonSuppressibleOneDoesNot(t *testin
 	})
 }
 
+// TestSuppressesImpliesKnown is the property that makes the scoring loop's single
+// Suppresses() check sufficient.
+//
+// Mutation V4 removed the `!a.Reason.Known() ||` clause from the loop and the suite
+// stayed green. That is only acceptable because the clause was dead: nothing can
+// suppress without also being known, so `if !a.Reason.Suppresses()` alone gives the
+// same answer for every possible reason code. Written as a test because that is what
+// turns "the mutant survived" from a shrug into a fact about the code.
+func TestSuppressesImpliesKnown(t *testing.T) {
+	candidates := []string{
+		"", "not_publicly_knowable", "not_yet_looked", "unknown",
+		"NOT_PUBLICLY_KNOWABLE", "not publicly knowable", "not_yet_looked ",
+		"nope", "not_publicly_knowable" + string(rune(10)),
+		string(rune(9)) + "not_publicly_knowable", "Not_Publicly_Knowable",
+	}
+	for _, c := range candidates {
+		r := ReasonCode(c)
+		if r.Suppresses() && !r.Known() {
+			t.Errorf("%q suppresses but is not known: the loop would need both checks", c)
+		}
+	}
+	// And the converse direction, which is the one that actually matters: an unknown
+	// code must not suppress.
+	for _, c := range []string{"", "unknown", "nope", "NOT_PUBLICLY_KNOWABLE"} {
+		assert.False(t, ReasonCode(c).Suppresses(),
+			"an unrecognised code must fall on the safe side")
+	}
+}
+
 // TestAnUnknownReasonCodeSuppressesNothing covers the direction that would silently
 // mark unanswerable work as complete. A code this binary has never seen is far more
 // likely to be a new kind of "nobody has looked" than a new kind of "there is
