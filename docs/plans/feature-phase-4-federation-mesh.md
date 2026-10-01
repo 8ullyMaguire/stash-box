@@ -367,16 +367,53 @@ without a test.
 
 ## Definition of done for Phase 4
 
-- [ ] All 8 migrations apply in sequence from empty, and `sqlc generate` is
+Re-runnable: `scripts/dod_audit.py` checks every item that can be checked
+mechanically, and the items that cannot are recorded per step in
+`docs/track/WORKLOG.md` with the command and its output.
+
+- [x] All 8 migrations apply in sequence from empty, and `sqlc generate` is
       idempotent afterwards
-- [ ] `go build ./...` and `go vet ./...` clean; `go vet -tags=integration` clean
-- [ ] Unit suite green, integration suite green
-- [ ] `TestTheSyncPayloadNeverContainsContentBytes` and
+      — 7 migrations, 96..102, applied against a fresh database in the gate;
+      sqlc output compared across two runs and byte-identical. (The plan said 8;
+      the work took 7, because peer relationships and instance identity share
+      migration 96's taste-vector table rather than needing a table of their own.)
+- [x] `go build ./...` and `go vet ./...` clean; `go vet -tags=integration` clean
+- [x] Unit suite green, integration suite green
+      — plus `go test -race` on the package this phase added concurrency to.
+- [x] `TestTheSyncPayloadNeverContainsContentBytes` and
       `TestTheAllocationPrefersMoreCompleteMetadata` pass — the two that encode
       decisions rather than mechanics
-- [ ] No DHT/BitTorrent/eDonkey/Kad/IPFS dependency in `go.mod` (§7.19)
-- [ ] Every `§` reference in the code comments resolves to a heading in `SPEC.md`
+      — the allocation test is the full
+      `TestTheAllocationPrefersMoreCompleteMetadataAmongEquallyEnjoyableContent`,
+      split into three subtests because the exact-tie case alone is measure-zero
+      and made the tiebreak unreachable. `TestTheDefaultForANewUserIsPseudonymous-
+      WithNoContentSharing` (Step 8) is a third decision test, added rather than
+      substituted.
+- [x] No DHT/BitTorrent/eDonkey/Kad/IPFS dependency in `go.mod` (§7.19)
+- [x] Every `§` reference in the code comments resolves to a heading in `SPEC.md`
       (the citation audit, re-runnable)
+      — the audit found two real misattributions (§1.2 and §4.1 are sections of
+      the original proposal, not SPEC.md) and both are corrected.
+
+## What landed
+
+| Step | Migrations | Service | Decision test | Sweep |
+|---|---|---|---|---|
+| 1 Instance identity | 96 | `instance/instance.go` | — | 0 survivors |
+| 2 Peer relationships | 97 | `instance/relationships.go`, `tier.go` | `TestPeerTiersRankByCapabilityFirst` | 0 survivors |
+| 3 Attestations | 98 | `instance/attestation*.go` | `TestAnAttestationIsAClaimAndNotACopy` | 0 survivors |
+| 4 Changes, quorum, divergence | 99 | `instance/change_service.go` | `TestTheResolutionLadderPrefersRecencyOverMagnitude` | 0 survivors (4 needed stronger tests) |
+| 5 Replicas and preservation | 100 | `instance/replica_service.go` | `TestAPerSceneOverrideBeatsTheInstanceDefault` | 0 survivors |
+| 6 Allocation | 101 | `instance/allocation.go`, `allocation_service.go` | `TestTheAllocationPrefersMoreCompleteMetadataAmongEquallyEnjoyableContent` | 26 mutations, 26 killed |
+| 7 Metadata sync | — | `federation/sync.go` | `TestTheSyncPayloadNeverContainsContentBytes` | reflection-guard discipline |
+| 7b Discovery | — | `federation/discovery.go` | `TestOneSlowPeerDoesNotFailTheQuery` | 17 mutations, 17 killed |
+| 8 Anonymity | 102 | `instance/anonymity.go` | `TestTheDefaultForANewUserIsPseudonymousWithNoContentSharing` | 18 mutations, 18 killed |
+
+Every step's sweep ended at zero survivors. In five of the eight steps the first
+sweep returned survivors, and in every case the survivor was a **test weaker than
+intended** rather than a working guard — a fixture that never reached the branch it
+claimed to pin. The five shapes are recorded in the `stash-box-r074-receiving-guard`
+skill.
 
 ## Explicitly not in this plan
 
