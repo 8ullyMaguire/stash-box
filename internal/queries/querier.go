@@ -22,12 +22,20 @@ type Querier interface {
 	// when their integration silently stopped working.
 	AbandonWebhookDelivery(ctx context.Context, arg AbandonWebhookDeliveryParams) error
 	AddAuthoredQuestItem(ctx context.Context, arg AddAuthoredQuestItemParams) (AuthoredQuestItem, error)
+	// One vote per user per change, and a vote can be CHANGED while a dispute is
+	// live: §7.18.1's community vote is a live tally, not a sealed ballot. A
+	// revised vote overwrites rather than appends, which is also what keeps
+	// metadata_change_votes_one_per_user meaningful.
+	AddCommunityVote(ctx context.Context, arg AddCommunityVoteParams) (MetadataChangeVote, error)
 	// Proposes a candidate.
 	//
 	// The unique (query_id, entity_type, entity_id) means one suggestion per entity
 	// per query: re-suggesting is not more signal, and allowing it would let one
 	// person weight the vote.
 	AddIdentificationCandidate(ctx context.Context, arg AddIdentificationCandidateParams) (IdentificationCandidate, error)
+	// Idempotent per (change, confirming instance) so a retry cannot inflate the
+	// count — the same reason RevokeAttestation is idempotent.
+	AddQuorumConfirmation(ctx context.Context, arg AddQuorumConfirmationParams) (MetadataChangeConfirmation, error)
 	// Record that `alternative_site_id` is an alternative to `site_id`.
 	//
 	// The self-link is prevented by the table's CHECK and NOT re-checked here. Adding
@@ -134,6 +142,13 @@ type Querier interface {
 	CountIdentificationVotesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error)
+	// How many DISTINCT trusted peers have confirmed a pending change.
+	//
+	// count(DISTINCT confirming_instance_id) and not count(*): §7.18.1 says "three
+	// trusted peers confirm", which is three PEERS. An instance that confirms the
+	// same change ten times is one peer, and counting rows would let it manufacture
+	// a quorum alone.
+	CountQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) (int64, error)
 	// Total published reviews for an entity, unpaginated. Separate from
 	// GetReviewAverage because the paginated list is capped at 100 by the caller and
 	// a count taken from a capped list is a count of the cap.
@@ -260,6 +275,17 @@ type Querier interface {
 	CreateImageTypeAssignments(ctx context.Context, arg []CreateImageTypeAssignmentsParams) (int64, error)
 	// Invite key queries
 	CreateInviteKey(ctx context.Context, arg CreateInviteKeyParams) (InviteKey, error)
+	// Change propagation, quorum, and divergence. Phase 4 Step 4
+	// (SPEC §7.18.1).
+	//
+	// The property: conflicts resolve in a SPECIFIED ORDER — recency plus trust
+	// weight, then community vote, then steward arbitration, then fork — and a
+	// later, cheaper pass must never pre-empt an earlier, dearer one. Everything in
+	// this migration exists to make that order observable and unskippable.
+	//
+	// 'forked' is a TERMINAL and legitimate outcome, not a pending failure. Forking
+	// is what §7.18.1 calls the outcome when resolution is genuinely ambiguous.
+	CreateMetadataChange(ctx context.Context, arg CreateMetadataChangeParams) (MetadataChange, error)
 	CreateModAudit(ctx context.Context, arg CreateModAuditParams) (ModAudit, error)
 	CreateOrReplaceFingerprint(ctx context.Context, arg CreateOrReplaceFingerprintParams) error
 	// Peer relationship queries. Phase 4 Step 2 (SPEC §7.17.3).
@@ -351,6 +377,11 @@ type Querier interface {
 	CreateSite(ctx context.Context, arg CreateSiteParams) (Site, error)
 	// Site category queries
 	CreateSiteCategory(ctx context.Context, arg CreateSiteCategoryParams) (SiteCategory, error)
+	// A steward's decision. Recorded as a ROW, never a state transition, because
+	// arbitration is the third of four ordered passes: recording it in the change's
+	// state would make the order unobservable and let a later cheap pass overwrite
+	// what a dearer one decided.
+	CreateStewardArbitration(ctx context.Context, arg CreateStewardArbitrationParams) (StewardArbitration, error)
 	// Studio queries
 	CreateStudio(ctx context.Context, arg CreateStudioParams) (Studio, error)
 	// Studio aliases
@@ -711,6 +742,10 @@ type Querier interface {
 	GetImageTypesByTarget(ctx context.Context, target string) ([]ImageType, error)
 	// Gets current images for target entity and merges with edit's added_images/removed_images
 	GetImagesForEdit(ctx context.Context, id uuid.UUID) ([]Image, error)
+	// The most recent arbitration for a change. A change may be arbitrated more than
+	// once as new evidence appears, and the LATEST is what stands: taking the first
+	// would freeze a decision that a steward has since revised.
+	GetLatestStewardArbitration(ctx context.Context, metadataChangeID uuid.UUID) (StewardArbitration, error)
 	// "What does the mesh believe about this user", and the only read a receiver's
 	// honouring decision is made against.
 	//
@@ -754,6 +789,7 @@ type Querier interface {
 	// result: URL
 	// Gets current URLs for target entity and merges with edit's added_urls/removed_urls
 	GetMergedURLsForEdit(ctx context.Context, id uuid.UUID) ([]GetMergedURLsForEditRow, error)
+	GetMetadataChange(ctx context.Context, id uuid.UUID) (MetadataChange, error)
 	GetModAuditCount(ctx context.Context, arg GetModAuditCountParams) (int64, error)
 	// Deliberately does NOT filter revoked_at: this is the one read whose job is to
 	// answer "does this agreement exist, and is it revoked?" for an audit and for
@@ -771,6 +807,9 @@ type Querier interface {
 	GetPerformerTattoos(ctx context.Context, performerID uuid.UUID) ([]GetPerformerTattoosRow, error)
 	GetPerformerURLs(ctx context.Context, performerID uuid.UUID) ([]GetPerformerURLsRow, error)
 	GetPrimaryEditCommentID(ctx context.Context, editID uuid.UUID) (uuid.UUID, error)
+	// Returns no row when unset. The service turns that into the documented default
+	// of 3, which is §7.18.1's own example rather than an invented constant.
+	GetQuorumRule(ctx context.Context, instanceID uuid.UUID) (QuorumRule, error)
 	// The mean rating for an entity, and the count behind it.
 	//
 	// count(*) is returned alongside because an average of one 5-star review and an
@@ -880,6 +919,7 @@ type Querier interface {
 	// (collage_id, timestamp_ms) so this is an index scan and not a sort of the
 	// scene's entire snapshot set.
 	ListCollageSnapshots(ctx context.Context, sceneID uuid.UUID) ([]SceneSnapshot, error)
+	ListCommunityVotes(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeVote, error)
 	ListDeniedPerformerIDs(ctx context.Context) ([]uuid.UUID, error)
 	ListDeniedStudioIDs(ctx context.Context) ([]uuid.UUID, error)
 	// The tag half of the content denylist, for the access rule that IS enforced.
@@ -929,6 +969,10 @@ type Querier interface {
 	// would keep the first answer forever, which is the stale-evidence problem
 	// SPEC F3 exists to prevent -- just on a single row instead of a whole query.
 	ListForeignCandidatesByQuery(ctx context.Context, queryID uuid.UUID) ([]IdentificationForeignCandidate, error)
+	// Every fork on an entity, for the operator surface that makes divergence
+	// visible rather than silent. 'forked' rows only, so this cannot drift into a
+	// general change log.
+	ListForks(ctx context.Context, arg ListForksParams) ([]MetadataChange, error)
 	// A query's candidates WITH their tallies.
 	//
 	// LEFT JOIN plus count, so a candidate nobody has voted for still appears with
@@ -961,6 +1005,14 @@ type Querier interface {
 	// would order the scenes and leave the performers in whatever order the planner
 	// produced, interleaving the two.
 	ListIncompleteEntities(ctx context.Context, arg ListIncompleteEntitiesParams) ([]uuid.UUID, error)
+	// The audit read: everything one instance has pushed, for an operator asking
+	// "which changes is this instance trying to make us apply".
+	ListMetadataChangesByInstance(ctx context.Context, originInstanceID uuid.UUID) ([]MetadataChange, error)
+	// Every version held for one entity, newest first. This is the read behind
+	// "users can see which instances hold which version": a single row would show
+	// only one version, which is exactly what the divergence marker exists to
+	// prevent.
+	ListMetadataChangesForEntity(ctx context.Context, arg ListMetadataChangesForEntityParams) ([]MetadataChange, error)
 	// The board's queue: open queries, newest first.
 	//
 	// Bounded by the caller and defaulted in the service. An unbounded queue is a
@@ -969,6 +1021,10 @@ type Querier interface {
 	// The partial index on status='open' covers exactly this, so the filter is not
 	// costing a scan of solved and abandoned queries.
 	ListOpenIdentificationQueries(ctx context.Context, limit int32) ([]IdentificationQuery, error)
+	// The quorum queue: changes awaiting confirmation, oldest first so a starved
+	// change cannot be overtaken indefinitely by a flood of newer ones.
+	ListPendingMetadataChanges(ctx context.Context) ([]MetadataChange, error)
+	ListQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeConfirmation, error)
 	// "Everything the community has worked out about this performer."
 	//
 	// This is the query that turns a solved query into a CANONICAL LINK, per §5: the
@@ -1102,6 +1158,14 @@ type Querier interface {
 	LoadClusterSubmissions(ctx context.Context, fingerprintIds []int) ([]LoadClusterSubmissionsRow, error)
 	LoadLinkedOshashSubmissions(ctx context.Context, phashFingerprintIds []int) ([]LoadLinkedOshashSubmissionsRow, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
+	// A divergence marker. Set ONLY here, and only to a row that is actually
+	// being marked as the other side of a conflict.
+	//
+	// `diverged_from` is SELF-REFERENTIAL: it points at the change this one is
+	// retained alongside. Both rows are kept (§7.18.1: "if two versions of truth
+	// are needed, both are kept"), so the pair is walked from either end and users
+	// can see which instances hold which version.
+	MarkMetadataChangeDiverged(ctx context.Context, arg MarkMetadataChangeDivergedParams) (MetadataChange, error)
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	MarkWebhookDelivered(ctx context.Context, id uuid.UUID) (WebhookDelivery, error)
 	// Records a failed attempt and schedules the next one.
@@ -1350,6 +1414,15 @@ type Querier interface {
 	// every row rather than enabling them: NOT (key = ANY(NULL)) is NULL, not true
 	SetImageTypeGroupsEnabled(ctx context.Context, disabled []string) error
 	SetImageTypesEnabled(ctx context.Context, disabled []string) error
+	// The only way a change's state ever changes. Centralised so the transition
+	// TABLE below is the single place the legal order is stated: a caller cannot
+	// apply a change and skip the record of having applied it.
+	SetMetadataChangeState(ctx context.Context, arg SetMetadataChangeStateParams) (MetadataChange, error)
+	// The receiver's own quorum rule. §7.18.1 makes it explicitly "a per-instance
+	// rule ... (e.g. three trusted peers confirm)": a constant in code would be a
+	// protocol decision disguised as an implementation detail, and §7.18.1's own
+	// "e.g." means the number is not fixed by the spec.
+	SetQuorumRule(ctx context.Context, arg SetQuorumRuleParams) (QuorumRule, error)
 	// Moderation. Not restricted to flagged->published: a review can be flagged
 	// directly by a moderator, and a status transition table in SQL would need a
 	// trigger to enforce and a migration every time a state is added.
@@ -1378,6 +1451,21 @@ type Querier interface {
 	// tombstones. redirect_to is the surviving tag for merged-away tags.
 	TagChangelog(ctx context.Context, arg TagChangelogParams) ([]TagChangelogRow, error)
 	TagCompletionInputs(ctx context.Context, id uuid.UUID) (TagCompletionInputsRow, error)
+	// The tally, trust-weighted: unweighted headcounts AND weighted totals, so the
+	// resolver can report both.
+	//
+	// §7.18.1 weighs resolution by trust, and a community vote counting a lapsed
+	// contributor equally with a high-trust user is a headcount, not a community
+	// vote. The weight is a column on the vote row, SNAPSHOTTED at cast time from
+	// the voter's attestation weight at this receiver (attestation.go's
+	// EffectiveWeight).
+	//
+	// Snapshotted rather than joined live, and that is a deliberate trade: a live
+	// join would silently re-weight every past ballot the instant a receiver changed
+	// its policy toward an attestor, so a dispute already decided would be decided
+	// differently on a re-read. The snapshot makes the tally stable and auditable;
+	// a dispute reopened after a policy change is re-voted, not re-scored.
+	TallyCommunityVotes(ctx context.Context, metadataChangeID uuid.UUID) (TallyCommunityVotesRow, error)
 	// Records a successful contact. Separate from UpdateFederationPeer so a
 	// successful fetch cannot be confused with an operator edit, and so the
 	// updated_at churn of an edit does not look like liveness.

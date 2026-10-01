@@ -377,6 +377,34 @@ type InviteKey struct {
 	ExpireTime  *time.Time `db:"expire_time" json:"expire_time"`
 }
 
+type MetadataChange struct {
+	ID                uuid.UUID          `db:"id" json:"id"`
+	OriginInstanceID  uuid.UUID          `db:"origin_instance_id" json:"origin_instance_id"`
+	OriginUserKey     string             `db:"origin_user_key" json:"origin_user_key"`
+	InstanceSignature string             `db:"instance_signature" json:"instance_signature"`
+	EntityType        string             `db:"entity_type" json:"entity_type"`
+	EntityID          uuid.UUID          `db:"entity_id" json:"entity_id"`
+	State             string             `db:"state" json:"state"`
+	DivergedFrom      uuid.NullUUID      `db:"diverged_from" json:"diverged_from"`
+	CreatedAt         pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type MetadataChangeConfirmation struct {
+	MetadataChangeID     uuid.UUID          `db:"metadata_change_id" json:"metadata_change_id"`
+	ConfirmingInstanceID uuid.UUID          `db:"confirming_instance_id" json:"confirming_instance_id"`
+	Note                 *string            `db:"note" json:"note"`
+	ConfirmedAt          pgtype.Timestamptz `db:"confirmed_at" json:"confirmed_at"`
+}
+
+type MetadataChangeVote struct {
+	MetadataChangeID uuid.UUID          `db:"metadata_change_id" json:"metadata_change_id"`
+	VoterUserID      uuid.UUID          `db:"voter_user_id" json:"voter_user_id"`
+	Side             string             `db:"side" json:"side"`
+	Weight           float64            `db:"weight" json:"weight"`
+	Note             *string            `db:"note" json:"note"`
+	CastAt           pgtype.Timestamptz `db:"cast_at" json:"cast_at"`
+}
+
 type ModAudit struct {
 	ID         uuid.UUID       `db:"id" json:"id"`
 	Action     ModAuditAction  `db:"action" json:"action"`
@@ -490,6 +518,12 @@ type PerformerUrl struct {
 	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
 	Url         string    `db:"url" json:"url"`
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
+}
+
+type QuorumRule struct {
+	InstanceID            uuid.UUID          `db:"instance_id" json:"instance_id"`
+	RequiredConfirmations int                `db:"required_confirmations" json:"required_confirmations"`
+	UpdatedAt             pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 
 type ReputationAttestation struct {
@@ -642,6 +676,15 @@ type SiteDetail struct {
 	EthicalLabels  []string           `db:"ethical_labels" json:"ethical_labels"`
 	UpdatedBy      uuid.NullUUID      `db:"updated_by" json:"updated_by"`
 	UpdatedAt      pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type StewardArbitration struct {
+	ID               uuid.UUID          `db:"id" json:"id"`
+	MetadataChangeID uuid.UUID          `db:"metadata_change_id" json:"metadata_change_id"`
+	StewardUserID    uuid.UUID          `db:"steward_user_id" json:"steward_user_id"`
+	Outcome          string             `db:"outcome" json:"outcome"`
+	Rationale        string             `db:"rationale" json:"rationale"`
+	DecidedAt        pgtype.Timestamptz `db:"decided_at" json:"decided_at"`
 }
 
 type Studio struct {
