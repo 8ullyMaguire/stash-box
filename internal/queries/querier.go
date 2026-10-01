@@ -225,6 +225,18 @@ type Querier interface {
 	// file is what it reads through, and nothing outside the federation package
 	// should import these -- a peer list is an operator surface, not a public one.
 	CreateFederationPeer(ctx context.Context, arg CreateFederationPeerParams) (FederationPeer, error)
+	// Phase 3a §7.24.1. Verified-unknown assertions.
+	//
+	// Every READ in this file excludes revoked assertions, and that is not a detail that
+	// can be left to each caller: "the assertion exists" and "the assertion currently
+	// stands" are different facts (a consensus edit can be voted down), and a query that
+	// forgets the revocation filter will report a rejected assertion as suppressing a
+	// gap. §7.24.1's whole value is that a suppressed gap is a promise, so a query that
+	// over-reports is the dangerous direction.
+	//
+	// Mutation testing is what forced that decision to be explicit: a mutation removing
+	// the revocation filter survived a suite that had tested only the unrevoked case.
+	CreateFieldVerification(ctx context.Context, arg CreateFieldVerificationParams) (FieldVerificationState, error)
 	// Fingerprint queries (normalized schema)
 	CreateFingerprint(ctx context.Context, arg CreateFingerprintParams) (Fingerprint, error)
 	// Foreign identification evidence — a peer's answer to one of our queries.
@@ -796,6 +808,8 @@ type Querier interface {
 	// a peer by the instance id it declares, so an unknown instance is rejected
 	// rather than silently recorded against nobody.
 	GetFederationPeerByInstanceId(ctx context.Context, instanceID string) (FederationPeer, error)
+	GetFieldVerification(ctx context.Context, arg GetFieldVerificationParams) (FieldVerificationState, error)
+	GetFieldVerificationRevocation(ctx context.Context, verificationID uuid.UUID) (FieldVerificationRevocation, error)
 	GetFingerprint(ctx context.Context, arg GetFingerprintParams) (Fingerprint, error)
 	GetForeignCandidate(ctx context.Context, id uuid.UUID) (IdentificationForeignCandidate, error)
 	// A single candidate, for the vote path.
@@ -1072,6 +1086,8 @@ type Querier interface {
 	// Operator surface, so ordering is by name rather than by id: a list whose
 	// order changes between calls is a list nobody can scan.
 	ListFederationPeers(ctx context.Context) ([]FederationPeer, error)
+	ListFieldVerifications(ctx context.Context, arg ListFieldVerificationsParams) ([]FieldVerificationState, error)
+	ListFieldVerificationsAssertedBy(ctx context.Context, assertedBy uuid.UUID) ([]FieldVerificationState, error)
 	// The moderation queue: oldest first, because the queue is worked in arrival
 	// order and "newest first" makes an old report invisible under a constant
 	// trickle of new ones.
@@ -1504,6 +1520,18 @@ type Querier interface {
 	// Idempotent, for the same reason peer_relationships.RevokePeerRelationship is:
 	// the first withdrawal time is the audit fact and a retry must not move it.
 	RevokeAttestation(ctx context.Context, id uuid.UUID) (ReputationAttestation, error)
+	// There is deliberately NO DeleteFieldVerification.
+	//
+	// An assertion is withdrawn by RevokeFieldVerification, not by DELETE. The edit
+	// trail's value is that it keeps history: an assertion voted down must still be
+	// visible as an assertion that was voted down, and a hard delete would make the
+	// consensus record describe a state the database never held.
+	//
+	// The one case a delete would serve -- an edit that was never applied -- does not
+	// arise here, because this table is only ever written by the APPLY path in
+	// internal/service/edit. A draft lives in the edits table until consensus accepts it;
+	// there is no unapplied row here to clean up.
+	RevokeFieldVerification(ctx context.Context, arg RevokeFieldVerificationParams) (FieldVerificationRevocation, error)
 	// Idempotent, and deliberately NOT `revoked_at = now()` unconditionally: a second
 	// revocation must not move the timestamp, because "when did we stop peering with
 	// this instance" is an audit question and re-revoking must not be able to answer

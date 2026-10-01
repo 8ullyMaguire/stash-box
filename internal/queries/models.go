@@ -277,6 +277,24 @@ type FederationPeer struct {
 	UpdatedAt   pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 
+type FieldVerificationRevocation struct {
+	ID             uuid.UUID          `db:"id" json:"id"`
+	VerificationID uuid.UUID          `db:"verification_id" json:"verification_id"`
+	RevokedBy      uuid.UUID          `db:"revoked_by" json:"revoked_by"`
+	RevokedAt      pgtype.Timestamptz `db:"revoked_at" json:"revoked_at"`
+}
+
+type FieldVerificationState struct {
+	ID         uuid.UUID          `db:"id" json:"id"`
+	EntityType string             `db:"entity_type" json:"entity_type"`
+	EntityID   uuid.UUID          `db:"entity_id" json:"entity_id"`
+	Field      string             `db:"field" json:"field"`
+	ReasonCode string             `db:"reason_code" json:"reason_code"`
+	AssertedBy uuid.UUID          `db:"asserted_by" json:"asserted_by"`
+	AssertedAt pgtype.Timestamptz `db:"asserted_at" json:"asserted_at"`
+	SourceID   uuid.NullUUID      `db:"source_id" json:"source_id"`
+}
+
 type Fingerprint struct {
 	ID        int    `db:"id" json:"id"`
 	Algorithm string `db:"algorithm" json:"algorithm"`
