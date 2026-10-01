@@ -338,6 +338,27 @@ type ImageTypeGroup struct {
 	Enabled     bool    `db:"enabled" json:"enabled"`
 }
 
+type Instance struct {
+	ID                  uuid.UUID          `db:"id" json:"id"`
+	Fingerprint         string             `db:"fingerprint" json:"fingerprint"`
+	Name                string             `db:"name" json:"name"`
+	CapabilityProfile   json.RawMessage    `db:"capability_profile" json:"capability_profile"`
+	TrustThresholds     json.RawMessage    `db:"trust_thresholds" json:"trust_thresholds"`
+	FederationKeys      json.RawMessage    `db:"federation_keys" json:"federation_keys"`
+	Roles               []string           `db:"roles" json:"roles"`
+	PublicKey           string             `db:"public_key" json:"public_key"`
+	PrivateKeyEncrypted string             `db:"private_key_encrypted" json:"private_key_encrypted"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type InstanceTasteVector struct {
+	InstanceID uuid.UUID          `db:"instance_id" json:"instance_id"`
+	Dimensions int                `db:"dimensions" json:"dimensions"`
+	Vector     json.RawMessage    `db:"vector" json:"vector"`
+	ComputedAt pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
+}
+
 type InviteKey struct {
 	ID          uuid.UUID  `db:"id" json:"id"`
 	GeneratedBy uuid.UUID  `db:"generated_by" json:"generated_by"`
