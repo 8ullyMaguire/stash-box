@@ -182,6 +182,19 @@ func (s *Service) Anonymity(ctx context.Context, user uuid.UUID) (*AnonymitySett
 	return &row, nil
 }
 
+// FederatingUsers lists the users who are federating, i.e. NOT at the fully
+// anonymous level.
+//
+// This exists so ListFederatingUsers has a CALLER. The query was written, generated
+// and correct, and a mutation removing its `anonymity_level <> 'anonymous'` filter
+// SURVIVED -- because the integration test that claimed to cover the exclusion
+// wrote its own inline copy of the SQL instead of calling the query, so it tested
+// its own SQL rather than the query's. A query with no caller and no honest test is
+// dead code: the exclusion was documented in three places and verified in none.
+func (s *Service) FederatingUsers(ctx context.Context) ([]AnonymitySettings, error) {
+	return s.queries.ListFederatingUsers(ctx)
+}
+
 // Discoverable reports whether a user may be found by peers.
 //
 // Reads the stored level and defers to Level.Discoverable, rather than comparing

@@ -263,26 +263,40 @@ func TestDiscoverabilityFollowsTheStoredLevel(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 
-	// The federating list excludes anonymous users -- a query listing them would be
-	// a way around the level the user chose.
-	// Named columns rather than SELECT *, because a Scan of a positional list has
-	// to be edited every time the table gains a column -- and a test that fails to
-	// COMPILE after an unrelated migration is a test nobody fixes.
-	rows, err := dbtest.DB().Query(ctx,
-		`SELECT user_id, anonymity_level FROM anonymity_settings
-		 WHERE anonymity_level <> 'anonymous' ORDER BY user_id`)
+	// The federating list excludes anonymous users.
+	//
+	// THROUGH THE SERVICE, and that is the whole point of this test. The earlier
+	// version ran its own inline `SELECT ... WHERE anonymity_level <> 'anonymous'`
+	// -- a hand-written COPY of the query -- so removing the filter from
+	// ListFederatingUsers left the suite green. A test that re-implements the thing
+	// it is testing verifies its own transcription, and a mutation against the real
+	// query survives it.
+	//
+	// Found by mutation S7, which is the fourth sweep in a row to end on this shape.
+	federating, err := s.FederatingUsers(ctx)
 	require.NoError(t, err)
-	defer rows.Close()
-	for rows.Next() {
-		var id uuid.UUID
-		var level string
-		require.NoError(t, rows.Scan(&id, &level))
-		assert.NotEqual(t, string(instance.LevelAnonymous), level,
-			"the federating query must exclude fully anonymous users")
-		assert.NotEqual(t, anon, id,
-			"and a fully anonymous user is not in the list at all -- a query that "+
-				"listed them would be a way around the level they chose")
+
+	sawAnon := false
+	sawPseudo := false
+	for _, u := range federating {
+		assert.NotEqual(t, string(instance.LevelAnonymous), u.AnonymityLevel,
+			"the federating query must exclude fully anonymous users: a query that "+
+				"listed them is a way around the level they chose")
+		assert.NotEqual(t, anon, u.UserID,
+			"and a fully anonymous user is not in the list at all")
+		if u.UserID == pseudo {
+			sawPseudo = true
+		}
+		if u.UserID == anon {
+			sawAnon = true
+		}
 	}
+	assert.False(t, sawAnon,
+		"a user at the fully anonymous level is discoverable through this query, "+
+			"which is the level's entire content")
+	assert.True(t, sawPseudo,
+		"and a pseudonymous user IS federating, so the query is not simply empty: "+
+			"a test that passes because a query returned nothing has verified nothing")
 }
 
 // §7.18.5: "may contribute storage to the mesh for reputation".
