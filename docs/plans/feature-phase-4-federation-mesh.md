@@ -39,9 +39,13 @@ prefers.
 
 ## Step 1 — Instance identity and federation keys
 
-**Migration 83** (next free number; §7.16-era work took 79, and the
-`elo`/`collage`/`identification`/`completion` slices took none because they are
-service-only). Confirm the number against the live directory before writing:
+**Migration 96** — CORRECTED 2026-10-01. This said *83*, written 2026-09-29;
+83 is `83_add_site_directory` and has been taken since. Two files claiming one
+version is a hard startup failure in golang-migrate, so the number is confirmed
+against the live directory, never against this document. Landed as
+`96_instance_identity.up.sql`.
+
+Confirm the number against the live directory before writing:
 
 ```bash
 ls internal/database/migrations/postgres/ | tail -3
@@ -91,7 +95,11 @@ CREATE TABLE instance_taste_vectors (
 **Verify:**
 
 ```bash
-/tmp/sqlc generate && go build ./...
+go run github.com/sqlc-dev/sqlc/cmd/sqlc generate && go build ./...
+# `/tmp/sqlc` -- the path this used to give -- does not exist on this host.
+# Use the GOROOT gofmt too, not the one on PATH: /usr/bin/gofmt is go1.22.2 and
+# rejects this repo's generic methods (performer/service.go:466), which the
+# go1.27 toolchain the module selects compiles and vets cleanly.
 psql "$POSTGRES_DB" -c '\d instances'
 ```
 
@@ -101,6 +109,21 @@ Expected: two new tables, `roles` and `federation_keys` non-null with defaults.
 vector whose length differs from `dimensions` and assert the write is refused.
 The failure without it is a cosine computed over a truncated vector, which returns
 a plausible number.
+
+**CORRECTED 2026-10-01 — this paragraph's premise is false.** It says the length
+check "is not expressible as a CHECK because CHECK cannot call a jsonb function on
+a jsonb column safely across versions" and must live in the service layer instead.
+Measured on PostgreSQL 18.6: `jsonb_array_length` is IMMUTABLE (`provolatile = 'i'`),
+which is exactly what makes it legal in a CHECK, and the constraint fires —
+`INSERT ... VALUES (7, '[0.1,0.2,0.3]')` against
+`CHECK (jsonb_array_length(vec) = dims)` is rejected with SQLSTATE 23514. Service-
+layer enforcement would leave every non-Go writer free to store a wrong-dimension
+vector. The CHECK is in the schema; `instance_taste_vector_elements_are_numbers` was
+added alongside it. Written in `internal/service/instance/`, five tests,
+5/5 mutants killed. Two constraints overlap enough that each test asserts its own
+`pgconn.PgError.ConstraintName`: `dims=0` with a 2-element vector is refused by the
+LENGTH check first, so positivity is only reachable via an empty vector at 0 or any
+negative dims.
 
 ---
 

@@ -5691,3 +5691,117 @@ approximately half the suite.
 predicate about the wrong thing.** It passed, correctly, for the subset it chose
 to look at; the flaw is in the choice, and nothing about the output would have
 revealed it.
+
+---
+
+## Session 44 — resync, one real C7 defect, and Phase 4 Step 1 (2026-10-01)
+
+### The local tree was 222 commits stale, and nothing about it said so
+
+`~/code-local/go/stash-box` was at `b3c3be98` while `origin/master` was at
+`15c8e0c5`: **222 behind, 48 ahead, and divergent** from the branch-split point
+`b6af8c80`. Both directions were the *same* work — this fork's own history
+rewritten by the rebase in session 43 — so the 48 "ahead" commits were not new
+work, they were pre-rebase copies of commits already upstream.
+
+Established before touching anything, because "behind" and "superseded" are
+different claims and only one of them justifies a reset:
+
+| Check | Result |
+|---|---|
+| Files in HEAD absent from `origin/master` | **0** |
+| Local commit subjects absent from `origin/master` | **0 of 48** |
+| Live sessions holding the tree (`/proc/*/cwd`) | none — the two Hermes processes on this box are this session and the gateway, both cwd elsewhere |
+
+**An untracked-file count of zero and a `git status` of empty are not evidence a
+tree is current**; they are evidence nobody is editing it. The three checks above
+are what distinguishes "stale" from "superseded", and only the third one is about
+processes. Backup ref `local-stale-2026-10-01` retains the old tip; reset was
+`--hard` to `origin/master`, not a rebase, because a rebase would have replayed 48
+commits whose content already exists upstream and produced 48 empty duplicates.
+
+Restored the `issue-fixes` branch afterwards: C4 and C5 had gone UNKNOWN purely
+because the local branch was missing, which is a **measurement gap reading as a
+verdict**. `UNSPECIFIED` about a branch you deleted is not the same as a
+violation.
+
+### C7 was FAIL at HEAD, and the second report was a false positive
+
+`gofmt -l` listed `internal/service/imagetype/vocabulary_for_integration_test.go`
+— a leading tab on a `require.Less` continuation and no final newline, both
+committed in `4e436d4f`. Fixed, and C7 went PASS.
+
+The instructive part is the **false positive in between**. After the fix,
+`gofmt -l` reported:
+
+    internal/service/performer/service.go:466:31: method must have no type parameters
+
+for `func (s *Performer) bm25Search[T any](...)` — which `go build` and `go vet`
+both accept. Cause: **`/usr/bin/gofmt` on this host is go1.22.2** (Arch `go-1.22`,
+from 2024-04) while the module auto-selects **go1.27.0** via GOTOOLCHAIN.
+Generic methods landed in 1.23, so the old parser cannot read them. With
+`"$(go env GOROOT)/bin/gofmt"` the whole tree is clean.
+
+*Every gate in this repo must use the toolchain the module selects, or it reports
+on a language version the code does not target — and a parse error reads as a
+code defect, which invites "fixing" working generics.* Recorded in the commit
+message, because the next person to hit it will hit `/usr/bin/gofmt` too.
+
+### Nine clauses, all green — measured with the database up
+
+| Clause | Before | After |
+|---|---|---|
+| C1–C3, C6 | PASS | PASS |
+| C4 narrow merged | UNKNOWN (branch missing) | PASS — 0 stranded |
+| C5 migrations coherent | UNKNOWN (branch missing) | PASS |
+| C6b integration suite | UNKNOWN (no database) | **PASS — 34 packages, `-tags=integration`** |
+| C7 build clean | **FAIL** (1 unformatted file) | PASS |
+
+**Phase 4 Step 1** then landed: `96_instance_identity.up.sql`, the `instances`
+table and `instance_taste_vectors`. 5 mutation specs, 5 killed.
+
+### Three things a session like this one keeps re-learning
+
+**1. The plan's stated premise can be wrong, and the plan is not evidence.**
+`docs/plans/feature-phase-4-federation-mesh.md` Step 1 says the dimension check
+"is not expressible as a CHECK because CHECK cannot call a jsonb function on a
+jsonb column safely across versions" and must therefore live in the service
+layer. Measured on 18.6: `jsonb_array_length` is IMMUTABLE (`provolatile = 'i'`)
+— which is *precisely* what makes it legal in a CHECK — and the constraint fires.
+Implementing the plan as written would have left every non-Go writer free to store
+a wrong-dimension vector. The plan was corrected in place, with the measurement
+quoted, because the next executor inherits the file and not this session's memory.
+
+**2. A constraint whose test passes on a sibling constraint's error is not
+covered.** Two of five mutants survived the first pass, both test defects:
+
+- *M2, positivity removed.* The fixture was `dims=0` with a 2-element vector,
+  which the **length** check rejects (`2 <> 0`) before positivity is evaluated.
+  The test asserted `require.Error` and passed with the constraint deleted —
+  passing for the wrong reason. Only `dims=0` with an **empty** vector (`len 0 =
+  dims 0` satisfies the length check) and any negative dims reach positivity at
+  all.
+- *M5, element type removed.* No test existed for it.
+
+The fix that makes both unfixable-by-accident: **name the constraints and assert
+the name.** `pgconn.PgError.ConstraintName` is the discriminator; SQLSTATE alone
+is not, since every CHECK returns 23514. Postgres auto-names unnamed table CHECKs
+positionally (`vec_check`, `vec_check1`) and that position moves when a constraint
+is inserted above it — so asserting an unnamed CHECK's name tests a different one
+as soon as anyone edits the file.
+
+**3. `docker exec` needs `-i` for a heredoc, and a silent no-op looks like a
+measurement.** The first CHECK-enforceability probe passed a heredoc to
+`sudo docker exec stashbox-pg-r074 psql ...` with no `-i` and reported nothing at
+all; the probe table did not exist. With `-i` it rejected the mismatched row on
+the first try. A probe that produces no output must be treated as "the probe did
+not run", never as "the probe found nothing".
+
+### Unrelated host breakage, observed and self-healed
+
+Mid-session `/dev/null` on this host became a **70-byte regular file** (mode
+`0600`, owned root), which broke any toolchain step that touches it (`go build`
+failed with `open /dev/null: permission denied`, and zsh's startup hook failed).
+udev restored the proper character device (`crw-rw-rw- 1,3`) about a minute later,
+with no intervention. Recorded because the symptom is indistinguishable from a
+broken build and the cause is nowhere near the code.
