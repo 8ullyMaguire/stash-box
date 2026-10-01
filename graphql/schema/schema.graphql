@@ -268,6 +268,14 @@ type Mutation {
   performerEdit(input: PerformerEditInput!): Edit! @hasRole(role: EDIT)
   """Propose a new studio or modification to a studio"""
   studioEdit(input: StudioEditInput!): Edit! @hasRole(role: EDIT)
+  """
+  Propose a verified-unknown: assert that a field is not knowable (SPEC 7.24.1).
+
+  An EDIT, not a moderator field, which is the whole point. It lands pending like any
+  other edit, so a curator's trust level governs it, a vote can accept or reject it, and
+  it earns nothing on its own. There is no moderator path to it, by construction.
+  """
+  verifyEdit(input: VerifyUnknownInput!): Edit! @hasRole(role: EDIT)
   """Propose a new tag or modification to a tag"""
   tagEdit(input: TagEditInput!): Edit! @hasRole(role: EDIT)
 

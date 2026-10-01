@@ -1665,6 +1665,20 @@ type UserVoteCount struct {
 	ImmediateReject int `json:"immediate_reject"`
 }
 
+type VerifyUnknownInput struct {
+	// The entity the assertion is about
+	EntityType TargetTypeEnum `json:"entity_type"`
+	// The entity's id
+	EntityID uuid.UUID `json:"entity_id"`
+	// The field, as the completion scorer names it -- e.g. "birthdate", "ethnicity",
+	// "height". Checked against the fields that entity type actually scores, so an
+	// assertion cannot suppress a gap nothing reads.
+	Field  string               `json:"field"`
+	Reason VerifyReasonCodeEnum `json:"reason"`
+	// Optional comment for the reviewers who will vote on this
+	Comment *string `json:"comment,omitempty"`
+}
+
 type Version struct {
 	Hash      string `json:"hash"`
 	BuildTime string `json:"build_time"`
@@ -4078,6 +4092,63 @@ func (e *ValidSiteTypeEnum) UnmarshalJSON(b []byte) error {
 }
 
 func (e ValidSiteTypeEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type VerifyReasonCodeEnum string
+
+const (
+	// There is nothing to find -- the fact does not exist or is not publicly knowable
+	VerifyReasonCodeEnumNotPubliclyKnowable VerifyReasonCodeEnum = "NOT_PUBLICLY_KNOWABLE"
+	// Nobody has looked yet -- the fact may well exist
+	VerifyReasonCodeEnumNotYetLooked VerifyReasonCodeEnum = "NOT_YET_LOOKED"
+)
+
+var AllVerifyReasonCodeEnum = []VerifyReasonCodeEnum{
+	VerifyReasonCodeEnumNotPubliclyKnowable,
+	VerifyReasonCodeEnumNotYetLooked,
+}
+
+func (e VerifyReasonCodeEnum) IsValid() bool {
+	switch e {
+	case VerifyReasonCodeEnumNotPubliclyKnowable, VerifyReasonCodeEnumNotYetLooked:
+		return true
+	}
+	return false
+}
+
+func (e VerifyReasonCodeEnum) String() string {
+	return string(e)
+}
+
+func (e *VerifyReasonCodeEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = VerifyReasonCodeEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid VerifyReasonCodeEnum", str)
+	}
+	return nil
+}
+
+func (e VerifyReasonCodeEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *VerifyReasonCodeEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e VerifyReasonCodeEnum) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

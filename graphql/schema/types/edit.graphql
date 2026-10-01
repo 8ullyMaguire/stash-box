@@ -91,6 +91,41 @@ type Edit {
     passing: Boolean
 }
 
+# Why a verified-unknown is unknown (SPEC 7.24.1).
+#
+# A CLOSED vocabulary, not free text. The two codes are different facts and the whole
+# feature turns on the difference: NOT_PUBLICLY_KNOWABLE suppresses the gap, because
+# there is nothing there to find, while NOT_YET_LOOKED leaves it standing, because
+# nobody has gone looking yet. A free-text reason collapses them into one string, and a
+# typo becomes a third meaning that suppresses nothing and reads like it worked.
+#
+# The wiring values are snake_case (`not_publicly_knowable`) because that is what the
+# service validates against and what the column stores. An enum member cannot be
+# lower_snake in this schema's convention without either fighting the generator or
+# adding a mapping layer, so the resolver maps one to one and nothing else does.
+enum VerifyReasonCodeEnum {
+    "There is nothing to find -- the fact does not exist or is not publicly knowable"
+    NOT_PUBLICLY_KNOWABLE
+    "Nobody has looked yet -- the fact may well exist"
+    NOT_YET_LOOKED
+}
+
+input VerifyUnknownInput {
+    "The entity the assertion is about"
+    entity_type: TargetTypeEnum!
+    "The entity's id"
+    entity_id: ID!
+    """
+    The field, as the completion scorer names it -- e.g. "birthdate", "ethnicity",
+    "height". Checked against the fields that entity type actually scores, so an
+    assertion cannot suppress a gap nothing reads.
+    """
+    field: String!
+    reason: VerifyReasonCodeEnum!
+    "Optional comment for the reviewers who will vote on this"
+    comment: String
+}
+
 input EditInput {
   """Not required for create type"""
   id: ID

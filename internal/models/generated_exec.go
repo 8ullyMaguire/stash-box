@@ -514,6 +514,7 @@ type ComplexityRoot struct {
 		UserDestroy                       func(childComplexity int, input UserDestroyInput) int
 		UserUpdate                        func(childComplexity int, input UserUpdateInput) int
 		ValidateChangeEmail               func(childComplexity int, token uuid.UUID, email string) int
+		VerifyEdit                        func(childComplexity int, input VerifyUnknownInput) int
 		VoteElo                           func(childComplexity int, input EloVoteInput) int
 		VoteIdentificationCandidate       func(childComplexity int, candidateID uuid.UUID) int
 	}
@@ -1159,6 +1160,7 @@ type MutationResolver interface {
 	SceneEdit(ctx context.Context, input SceneEditInput) (*Edit, error)
 	PerformerEdit(ctx context.Context, input PerformerEditInput) (*Edit, error)
 	StudioEdit(ctx context.Context, input StudioEditInput) (*Edit, error)
+	VerifyEdit(ctx context.Context, input VerifyUnknownInput) (*Edit, error)
 	TagEdit(ctx context.Context, input TagEditInput) (*Edit, error)
 	SceneEditUpdate(ctx context.Context, id uuid.UUID, input SceneEditInput) (*Edit, error)
 	PerformerEditUpdate(ctx context.Context, id uuid.UUID, input PerformerEditInput) (*Edit, error)
@@ -3655,6 +3657,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ValidateChangeEmail(childComplexity, args["token"].(uuid.UUID), args["email"].(string)), true
+	case "Mutation.verifyEdit":
+		if e.ComplexityRoot.Mutation.VerifyEdit == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_verifyEdit_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.VerifyEdit(childComplexity, args["input"].(VerifyUnknownInput)), true
 	case "Mutation.voteElo":
 		if e.ComplexityRoot.Mutation.VoteElo == nil {
 			break
@@ -6461,6 +6474,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUserDestroyInput,
 		ec.unmarshalInputUserQueryInput,
 		ec.unmarshalInputUserUpdateInput,
+		ec.unmarshalInputVerifyUnknownInput,
 	)
 	first := true
 
@@ -6778,6 +6792,41 @@ type Edit {
     expires: Time
     """Whether the current tally passes. Null unless pending."""
     passing: Boolean
+}
+
+# Why a verified-unknown is unknown (SPEC 7.24.1).
+#
+# A CLOSED vocabulary, not free text. The two codes are different facts and the whole
+# feature turns on the difference: NOT_PUBLICLY_KNOWABLE suppresses the gap, because
+# there is nothing there to find, while NOT_YET_LOOKED leaves it standing, because
+# nobody has gone looking yet. A free-text reason collapses them into one string, and a
+# typo becomes a third meaning that suppresses nothing and reads like it worked.
+#
+# The wiring values are snake_case (` + "`" + `not_publicly_knowable` + "`" + `) because that is what the
+# service validates against and what the column stores. An enum member cannot be
+# lower_snake in this schema's convention without either fighting the generator or
+# adding a mapping layer, so the resolver maps one to one and nothing else does.
+enum VerifyReasonCodeEnum {
+    "There is nothing to find -- the fact does not exist or is not publicly knowable"
+    NOT_PUBLICLY_KNOWABLE
+    "Nobody has looked yet -- the fact may well exist"
+    NOT_YET_LOOKED
+}
+
+input VerifyUnknownInput {
+    "The entity the assertion is about"
+    entity_type: TargetTypeEnum!
+    "The entity's id"
+    entity_id: ID!
+    """
+    The field, as the completion scorer names it -- e.g. "birthdate", "ethnicity",
+    "height". Checked against the fields that entity type actually scores, so an
+    assertion cannot suppress a gap nothing reads.
+    """
+    field: String!
+    reason: VerifyReasonCodeEnum!
+    "Optional comment for the reviewers who will vote on this"
+    comment: String
 }
 
 input EditInput {
@@ -9826,6 +9875,14 @@ type Mutation {
   performerEdit(input: PerformerEditInput!): Edit! @hasRole(role: EDIT)
   """Propose a new studio or modification to a studio"""
   studioEdit(input: StudioEditInput!): Edit! @hasRole(role: EDIT)
+  """
+  Propose a verified-unknown: assert that a field is not knowable (SPEC 7.24.1).
+
+  An EDIT, not a moderator field, which is the whole point. It lands pending like any
+  other edit, so a curator's trust level governs it, a vote can accept or reject it, and
+  it earns nothing on its own. There is no moderator path to it, by construction.
+  """
+  verifyEdit(input: VerifyUnknownInput!): Edit! @hasRole(role: EDIT)
   """Propose a new tag or modification to a tag"""
   tagEdit(input: TagEditInput!): Edit! @hasRole(role: EDIT)
 
@@ -12483,6 +12540,20 @@ func (ec *executionContext) field_Mutation_validateChangeEmail_args(ctx context.
 		return nil, err
 	}
 	args["email"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_verifyEdit_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (VerifyUnknownInput, error) {
+			return ec.unmarshalNVerifyUnknownInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐVerifyUnknownInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
 	return args, nil
 }
 
@@ -21553,6 +21624,68 @@ func (ec *executionContext) fieldContext_Mutation_studioEdit(ctx context.Context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_studioEdit_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_verifyEdit(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_verifyEdit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().VerifyEdit(ctx, fc.Args["input"].(VerifyUnknownInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "EDIT")
+				if err != nil {
+					var zeroVal *Edit
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *Edit
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *Edit) graphql.Marshaler {
+			return ec.marshalNEdit2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEdit(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_verifyEdit(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Edit(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_verifyEdit_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -43394,6 +43527,64 @@ func (ec *executionContext) unmarshalInputUserUpdateInput(ctx context.Context, o
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputVerifyUnknownInput(ctx context.Context, obj any) (VerifyUnknownInput, error) {
+	var it VerifyUnknownInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"entity_type", "entity_id", "field", "reason", "comment"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "entity_type":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("entity_type"))
+			data, err := ec.unmarshalNTargetTypeEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTargetTypeEnum(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.EntityType = data
+		case "entity_id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("entity_id"))
+			data, err := ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.EntityID = data
+		case "field":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("field"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Field = data
+		case "reason":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reason"))
+			data, err := ec.unmarshalNVerifyReasonCodeEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐVerifyReasonCodeEnum(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Reason = data
+		case "comment":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("comment"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Comment = data
+		}
+	}
+	return it, nil
+}
+
 // endregion **************************** input.gotpl *****************************
 
 // region    ************************** interface.gotpl ***************************
@@ -48012,6 +48203,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "studioEdit":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_studioEdit(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "verifyEdit":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_verifyEdit(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -59779,6 +59977,21 @@ func (ec *executionContext) marshalNValidSiteTypeEnum2ᚕgithubᚗcomᚋstashapp
 	}
 
 	return ret
+}
+
+func (ec *executionContext) unmarshalNVerifyReasonCodeEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐVerifyReasonCodeEnum(ctx context.Context, v any) (VerifyReasonCodeEnum, error) {
+	var res VerifyReasonCodeEnum
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNVerifyReasonCodeEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐVerifyReasonCodeEnum(ctx context.Context, sel ast.SelectionSet, v VerifyReasonCodeEnum) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNVerifyUnknownInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐVerifyUnknownInput(ctx context.Context, v any) (VerifyUnknownInput, error) {
+	res, err := ec.unmarshalInputVerifyUnknownInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalNVersion2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐVersion(ctx context.Context, sel ast.SelectionSet, v *Version) graphql.Marshaler {
