@@ -1,6 +1,13 @@
 package completion
 
 // Verified-unknown overlay. Phase 3a (SPEC §7.24.1).
+
+import (
+	"time"
+
+	"github.com/gofrs/uuid"
+)
+
 //
 // # Why this is a separate function and not a line in Score()
 //
@@ -73,8 +80,13 @@ type Verification struct {
 	// AssertedBy and AssertedAt are carried but not used for scoring. They are on the
 	// struct because the API returns them and a UI that shows "confirmed unknown by
 	// <who>, <when>" is the difference between an assertion and a rumour.
-	AssertedBy string
-	AssertedAt string
+	//
+	// time.Time rather than the row's pgtype.Timestamptz, following the house rule
+	// that a domain type carries a Go type and the pgtype stops at the queries
+	// boundary. A zero AssertedAt means "no timestamp", which for an assertion is a
+	// bug upstream rather than a case to render.
+	AssertedBy uuid.UUID
+	AssertedAt time.Time
 }
 
 // overlay is the scoring input: which fields are asserted unknown, and why.
@@ -107,8 +119,13 @@ func ResultFromScore(base Result, assertions []Verification) Result {
 		if _, seen := live[a.Field]; seen {
 			continue
 		}
-		// An unknown reason code suppresses nothing; see ReasonCode.Known.
-		if !a.Reason.Known() || !a.Reason.Suppresses() {
+		// Suppresses() alone decides. An unknown code returns false from it, so an
+		// explicit Known() check here was unreachable: mutation V4 removed it and the
+		// suite stayed green. A probe over every candidate string confirmed no
+		// divergence -- nothing suppresses without being known -- so the guard was
+		// dead code rather than a missing test. Removing it; the property it was
+		// documenting is a test now (TestSuppressesImpliesKnown).
+		if !a.Reason.Suppresses() {
 			continue
 		}
 		live[a.Field] = a.Reason
