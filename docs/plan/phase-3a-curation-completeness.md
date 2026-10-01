@@ -272,6 +272,69 @@ written as an observation a reader can check.
 
 ---
 
+## Gate status -- all ten closed, 2026-10-02
+
+Each gate below was closed by exactly one commit, named for the gate it closes, and each
+claim is a TEST rather than a reviewer's judgement. The gate number is in the commit subject
+so `git log --grep` maps gate to change without a table to maintain.
+
+| Gate | Claim | Commit |
+|---|---|---|
+| 1 | A verified-unknown edit flows through consensus | `a071d87b` |
+| 2 | A verified-unknown suppresses its gap, and the two reason codes differ | `cf5c18e6` |
+| 3 | No XP for a self-affirming assertion | `ea489150` |
+| 4 | An unsourced expected total is rejected at the schema | `239a44ab` |
+| 5 | Lint alias collisions emit quests and never merge | `99244788` |
+| 6 | The fingerprint demand API returns no locator | `3d7ce187` |
+| 7 | A bounty needs a promisor; the pricing audit has a row per bounty | `39ff17a6` |
+| 8 | Diminishing returns hold | `39ff17a6` |
+| 9 | Review-queue XP pays for the vote, not the outcome | `0a535c9f` |
+| 10 | Webhook events fire, with no user content in the payload | `bf9d3a6b` |
+
+SPEC §9's own five gates (unit green, codegen reproducible, integration suite, linter) are
+unchanged and still binding; see below for the linter's status.
+
+### What closing gate 10 actually required
+
+The gate reads like an emit, and it was not. `webhook.Service` was already fully built --
+Create with a one-time secret, HMAC signing, bcrypt hashes, SSRF validation re-resolved on
+every delivery attempt, retry backoff, and a `FOR UPDATE SKIP LOCKED` claim so two instances
+cannot both take a row. All of it correct, and none of it reachable: nothing constructed the
+service, nothing called `Enqueue`, nothing called `Dispatch`. The feature was BUILT AND DEAD,
+which is worse than absent -- a reader of the code sees a complete implementation and
+concludes the feature works. So the gate needed three things, and only the first is an emit:
+
+1. `award.QuestCompletion` announces the completion, inside the function and after both
+   trust events are recorded, so a webhook outage cannot un-finish a quest.
+2. `Factory.Award` attaches the webhook service. Without this the enqueue has no service and
+   logs an error per completion -- built but unreachable.
+3. `cron.dispatchWebhooks` drains the queue at `@every 1m`. Without this a subscriber
+   registers, receives no error, and is never called, which for a notification feature is
+   the worst outcome available because it looks like working.
+
+A shipped SQL bug blocked all of it, and it is why the feature had no coverage:
+`ListWebhookEndpointsForEvent` read `event_types && ARRAY[$1]::TEXT[]`, which makes
+PostgreSQL infer `$1` as TEXT and cast it to a one-element array, so pgx received OID 25
+where sqlc had generated a `[]string`. Syntactically valid, generates cleanly, and fails only
+when the statement runs -- as an enqueue that finds no subscribers, which reads as "nobody
+subscribed" rather than as a type error. It is now a cast on the PARAMETER, matching what
+`site_directory.sql` already does correctly. See the comment in the query.
+
+### The two plan rows still unbuilt
+
+`101_completion_field_weights` is deliberately NOT renumbered around. Sections 7.24.2's
+expected totals (105) and 7.24.3's diminishing returns (109) both read the completion scorer,
+and the weights decide what each field is worth -- so building them before the weights are
+settled would mean computing against a curve nobody has agreed to. 7.24.16 (the decaying
+balance, and the weights' natural home) is SPECCED AND PLANNED but not built: see its own
+section above.
+
+The `backup` command (section 7.24.11's one item this phase takes on) is not built either.
+It is listed here rather than omitted because a gate list that shows ten green rows invites
+the reading that the phase is finished, and it is not: these two remain.
+
+---
+
 ## The one exception to the phase split
 
 `cmd/` contains only `sdbimport` and `stash-box`. **There is no backup command.**
