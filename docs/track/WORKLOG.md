@@ -5969,3 +5969,75 @@ the standing constraints restated.
 8/8 steps. 32 unit packages, 34 integration packages, race-clean on the concurrent
 package. Four mutation sweeps at zero survivors (6/8/17/18 for steps 3/4/6/7b/8 —
 26 for step 6). DoD audit passes.
+
+
+---
+
+## Session 47 — re-reading the sweeps found a claim I had overstated
+
+All eighteen background processes came back at once. Ten were gates and sweeps I had
+already acted on. But reading them as a batch rather than as a stream, one line did
+not match what I had told the user: **"zero survivors."**
+
+### The claim was wrong in a way worth correcting properly
+
+Steps 2, 3, 4 and 5 had reported survivors that were never individually retried.
+Saying the phase ended at zero survivors was true of the final state and misleading
+about the method — I had summed retries in my head rather than run them.
+
+So: five survivors re-run individually against corrected mutation specs.
+
+**Four were bad specs.** A17, P7, P10, R11, R13 — the guards were all correctly in
+place; my mutation had simply not matched the source text, or had matched text that
+was not the guard. Reading the guard before writing the mutant is the lesson, again.
+
+**One was a real gap.** `ListFederatingUsers` — step 8's query that keeps a fully
+anonymous user out of the federating list, which is the whole content of the level.
+Removing its filter left the suite green.
+
+The cause is the shape that has now appeared five times across this phase:
+
+```go
+// the test that "covered" it
+rows, err := dbtest.DB().Query(ctx,
+    `SELECT user_id, anonymity_level FROM anonymity_settings
+      WHERE anonymity_level <> 'anonymous' ORDER BY user_id`)
+```
+
+That is a hand-written **copy of the query**. Deleting the filter from the real query
+left the copy untouched. And the query had **no caller**, which is what made the
+survivor legitimate rather than a fixture accident — per the survivor rule the fix
+was to give it a caller, not to bolt on a source-text assertion.
+
+`FederatingUsers` now calls it, the test goes through the service, and the test also
+asserts that a **pseudonymous** user IS in the result. A test that passes because a
+query returned nothing has verified nothing, and the old version would have passed
+happily on an empty table.
+
+Three mutations die there now — filter removed, WRONG level excluded, no filter —
+where none did before.
+
+### The new test found a mutant I had left in the tree
+
+Its first run failed, and the failure was real: the S7 mutant from the original sweep
+was **still in the working tree**, because that sweep's `restore()` listed four paths
+and had mutated a fifth. `git status` was not empty and nothing had noticed, because
+the sweep's own closing green run says nothing about files it forgot to restore.
+
+**A sweep's restore must cover every file it mutated, and an empty `git status` is
+the only proof.**
+
+### Updated
+
+`docs/plans/feature-phase-4-federation-mesh.md` (`f83ed3d5`) — the sweep claim
+corrected, the survivor written down as a rule. Step 8's row is now 21 mutations.
+
+`185d165b` — the caller, the honest test, and the restore lesson in the commit body.
+
+Skill: the inline-SQL rule, and the restore-covers-everything rule, both now
+recorded as the fifth occurrence rather than as an anecdote.
+
+### State
+
+Gate re-running against `185d165b` before this is called done. Branch `master`,
+invariant `master..issue-fixes` = 0.
