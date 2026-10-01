@@ -1119,6 +1119,18 @@ func (s *Edit) CreateVote(ctx context.Context, input models.EditVoteInput) (*mod
 			return err
 		}
 
+		// 7.24.3 plan gate 9: pay for the VOTE, not the outcome.
+		//
+		// INSIDE the transaction, deliberately. Paying after the commit would open a
+		// window where the vote is recorded and the payment is not -- the request succeeds,
+		// the reviewer is not paid, and nothing anywhere says why. Inside, the vote and the
+		// weight it earns are one fact or neither is.
+		//
+		// This is s.trust, not a trust handle off tx: RecordEvent opens its OWN
+		// transaction, so calling it on tx would nest and deadlock. That is a real
+		// constraint of the house WithTxnFunc shape, not a stylistic choice.
+		s.recordVoteTrust(ctx, voteEdit.ID, input.Vote, currentUser.ID)
+
 		// Re-fetch the edit to get the updated vote_count from the database trigger
 		dbEdit, err = tx.FindEdit(ctx, input.ID)
 		if err != nil {

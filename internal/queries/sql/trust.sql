@@ -44,7 +44,7 @@ RETURNING *;
 -- Rejected edits are already the sign-flipped term (-delta), which is the one
 -- place the sign convention differs: 'edit_rejected' moves rejected_edits, and a
 -- REVERSAL of a rejection moves it back.
-INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, updated_at)
+INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, votes_cast, updated_at)
 VALUES (
     $1,
     CASE WHEN sqlc.arg(event_kind)::TEXT = 'edit_approved' THEN sqlc.arg(event_delta)::INTEGER ELSE 0 END,
@@ -56,6 +56,11 @@ VALUES (
     -- That is the whole reason it is a separate kind -- folding it into
     -- quests_completed would credit 500 completed quests for one bounty.
     CASE WHEN sqlc.arg(event_kind)::TEXT = 'bounty_bonus' THEN sqlc.arg(event_delta)::INTEGER ELSE 0 END,
+    -- A vote is an EVENT, and both directions of it count as one. There is deliberately
+    -- no separate case for a reject: paying reject differently makes reject strictly
+    -- better (always-reject is always available, always-accept is bounded by the queue),
+    -- and the queue would fill with rejections nobody read. One kind, one weight, both sides.
+    CASE WHEN sqlc.arg(event_kind)::TEXT = 'vote_cast' THEN 1 ELSE 0 END,
     NOW()
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -65,6 +70,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     quests_completed = user_trust.quests_completed + EXCLUDED.quests_completed,
     replicas_hosted = user_trust.replicas_hosted + EXCLUDED.replicas_hosted,
     bonus_points = user_trust.bonus_points + EXCLUDED.bonus_points,
+    votes_cast = user_trust.votes_cast + EXCLUDED.votes_cast,
     updated_at = NOW()
 RETURNING *;
 
@@ -75,7 +81,7 @@ RETURNING *;
 -- rollup ever drifts -- a threshold change, a bug in ApplyTrustEvent, a manual
 -- database edit -- the truth is still replayable. Coalescing SUMs the signed
 -- deltas per kind in one pass rather than replaying row by row.
-INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, updated_at)
+INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, votes_cast, updated_at)
 SELECT
     $1,
     COALESCE(SUM(CASE WHEN kind = 'edit_approved' THEN delta ELSE 0 END), 0),
@@ -84,6 +90,10 @@ SELECT
     COALESCE(SUM(CASE WHEN kind = 'quest_completed' THEN delta ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN kind = 'replica_hosted' THEN delta ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN kind = 'bounty_bonus' THEN delta ELSE 0 END), 0),
+    -- Votes cast. Count the ROWS, never SUM(delta): a vote is worth exactly 1 whatever
+    -- delta it was recorded with, so summing deltas would let a caller recording a
+    -- weighted vote inflate the count the level thresholds read. COUNT rows, not deltas.
+    COUNT(*) FILTER (WHERE kind = 'vote_cast')::INTEGER,
     NOW()
 FROM trust_events
 WHERE user_id = $1

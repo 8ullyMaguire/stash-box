@@ -12,7 +12,7 @@ import (
 )
 
 const applyTrustEvent = `-- name: ApplyTrustEvent :one
-INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, updated_at)
+INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, votes_cast, updated_at)
 VALUES (
     $1,
     CASE WHEN $2::TEXT = 'edit_approved' THEN $3::INTEGER ELSE 0 END,
@@ -24,6 +24,11 @@ VALUES (
     -- That is the whole reason it is a separate kind -- folding it into
     -- quests_completed would credit 500 completed quests for one bounty.
     CASE WHEN $2::TEXT = 'bounty_bonus' THEN $3::INTEGER ELSE 0 END,
+    -- A vote is an EVENT, and both directions of it count as one. There is deliberately
+    -- no separate case for a reject: paying reject differently makes reject strictly
+    -- better (always-reject is always available, always-accept is bounded by the queue),
+    -- and the queue would fill with rejections nobody read. One kind, one weight, both sides.
+    CASE WHEN $2::TEXT = 'vote_cast' THEN 1 ELSE 0 END,
     NOW()
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -33,8 +38,9 @@ ON CONFLICT (user_id) DO UPDATE SET
     quests_completed = user_trust.quests_completed + EXCLUDED.quests_completed,
     replicas_hosted = user_trust.replicas_hosted + EXCLUDED.replicas_hosted,
     bonus_points = user_trust.bonus_points + EXCLUDED.bonus_points,
+    votes_cast = user_trust.votes_cast + EXCLUDED.votes_cast,
     updated_at = NOW()
-RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard
+RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast
 `
 
 type ApplyTrustEventParams struct {
@@ -77,6 +83,7 @@ func (q *Queries) ApplyTrustEvent(ctx context.Context, arg ApplyTrustEventParams
 		&i.UpdatedAt,
 		&i.BonusPoints,
 		&i.IsVanguard,
+		&i.VotesCast,
 	)
 	return i, err
 }
@@ -93,7 +100,7 @@ func (q *Queries) CountUserTrustEvents(ctx context.Context, userID uuid.UUID) (i
 }
 
 const getAllUserTrust = `-- name: GetAllUserTrust :many
-SELECT user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard FROM user_trust
+SELECT user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast FROM user_trust
 `
 
 // Every rollup row. Used when a threshold changes and every level must be
@@ -119,6 +126,7 @@ func (q *Queries) GetAllUserTrust(ctx context.Context) ([]UserTrust, error) {
 			&i.UpdatedAt,
 			&i.BonusPoints,
 			&i.IsVanguard,
+			&i.VotesCast,
 		); err != nil {
 			return nil, err
 		}
@@ -132,7 +140,7 @@ func (q *Queries) GetAllUserTrust(ctx context.Context) ([]UserTrust, error) {
 
 const getUserTrust = `-- name: GetUserTrust :one
 
-SELECT user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard FROM user_trust WHERE user_id = $1
+SELECT user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast FROM user_trust WHERE user_id = $1
 `
 
 // Trust level queries (SPEC §6, migration 76).
@@ -156,12 +164,13 @@ func (q *Queries) GetUserTrust(ctx context.Context, userID uuid.UUID) (UserTrust
 		&i.UpdatedAt,
 		&i.BonusPoints,
 		&i.IsVanguard,
+		&i.VotesCast,
 	)
 	return i, err
 }
 
 const getUserTrustByUserIDs = `-- name: GetUserTrustByUserIDs :many
-SELECT user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard FROM user_trust WHERE user_id = ANY($1::UUID[])
+SELECT user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast FROM user_trust WHERE user_id = ANY($1::UUID[])
 `
 
 func (q *Queries) GetUserTrustByUserIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]UserTrust, error) {
@@ -185,6 +194,7 @@ func (q *Queries) GetUserTrustByUserIDs(ctx context.Context, dollar_1 []uuid.UUI
 			&i.UpdatedAt,
 			&i.BonusPoints,
 			&i.IsVanguard,
+			&i.VotesCast,
 		); err != nil {
 			return nil, err
 		}
@@ -233,7 +243,7 @@ func (q *Queries) ListUserTrustEvents(ctx context.Context, userID uuid.UUID) ([]
 }
 
 const recomputeUserTrustTotals = `-- name: RecomputeUserTrustTotals :one
-INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, updated_at)
+INSERT INTO user_trust (user_id, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, bonus_points, votes_cast, updated_at)
 SELECT
     $1,
     COALESCE(SUM(CASE WHEN kind = 'edit_approved' THEN delta ELSE 0 END), 0),
@@ -242,6 +252,10 @@ SELECT
     COALESCE(SUM(CASE WHEN kind = 'quest_completed' THEN delta ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN kind = 'replica_hosted' THEN delta ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN kind = 'bounty_bonus' THEN delta ELSE 0 END), 0),
+    -- Votes cast. Count the ROWS, never SUM(delta): a vote is worth exactly 1 whatever
+    -- delta it was recorded with, so summing deltas would let a caller recording a
+    -- weighted vote inflate the count the level thresholds read. COUNT rows, not deltas.
+    COUNT(*) FILTER (WHERE kind = 'vote_cast')::INTEGER,
     NOW()
 FROM trust_events
 WHERE user_id = $1
@@ -253,7 +267,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     replicas_hosted = EXCLUDED.replicas_hosted,
     bonus_points = EXCLUDED.bonus_points,
     updated_at = NOW()
-RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard
+RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast
 `
 
 // Rebuilds the totals from the event log.
@@ -282,6 +296,7 @@ func (q *Queries) RecomputeUserTrustTotals(ctx context.Context, userID uuid.UUID
 		&i.UpdatedAt,
 		&i.BonusPoints,
 		&i.IsVanguard,
+		&i.VotesCast,
 	)
 	return i, err
 }
@@ -333,7 +348,7 @@ const setContentViewingOptIn = `-- name: SetContentViewingOptIn :one
 UPDATE user_trust
 SET content_viewing_opt_in = $2, updated_at = NOW()
 WHERE user_id = $1
-RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard
+RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast
 `
 
 type SetContentViewingOptInParams struct {
@@ -363,6 +378,7 @@ func (q *Queries) SetContentViewingOptIn(ctx context.Context, arg SetContentView
 		&i.UpdatedAt,
 		&i.BonusPoints,
 		&i.IsVanguard,
+		&i.VotesCast,
 	)
 	return i, err
 }
@@ -371,7 +387,7 @@ const setUserTrustLevel = `-- name: SetUserTrustLevel :one
 UPDATE user_trust
 SET level = $2, updated_at = NOW()
 WHERE user_id = $1
-RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard
+RETURNING user_id, level, approved_edits, rejected_edits, identification_solves, quests_completed, replicas_hosted, content_viewing_opt_in, updated_at, bonus_points, is_vanguard, votes_cast
 `
 
 type SetUserTrustLevelParams struct {
@@ -397,6 +413,7 @@ func (q *Queries) SetUserTrustLevel(ctx context.Context, arg SetUserTrustLevelPa
 		&i.UpdatedAt,
 		&i.BonusPoints,
 		&i.IsVanguard,
+		&i.VotesCast,
 	)
 	return i, err
 }

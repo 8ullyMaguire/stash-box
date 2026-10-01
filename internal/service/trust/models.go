@@ -37,6 +37,15 @@ const (
 	// and "how much are they worth" are different questions and one integer
 	// cannot answer both.
 	KindBountyBonus KindEnum = "bounty_bonus"
+
+	// KindVoteCast is a vote on a pending edit -- accept OR reject, one kind for both.
+	//
+	// A separate kind from edit_approved/edit_rejected because those two are recorded when
+	// an edit RESOLVES, and a vote is its CAUSE. Without this kind the only trust a
+	// reviewer could earn was the trust their own vote happened to produce, so rejecting
+	// everything earned nothing and the queue was worth farming by closing it. See 7.6:
+	// voting consistency is named as a trust input in its own right.
+	KindVoteCast KindEnum = "vote_cast"
 )
 
 // AllKinds is every kind the rollup knows how to count.
@@ -50,6 +59,7 @@ var AllKinds = []KindEnum{
 	KindIdentificationSolved,
 	KindQuestCompleted,
 	KindReplicaHosted,
+	KindVoteCast,
 	// KindBountyBonus is DELIBERATELY absent from AllKinds, and from
 	// PointsPerKind.
 	//
@@ -82,6 +92,19 @@ var PointsPerKind = map[KindEnum]int{
 	KindIdentificationSolved: 15,
 	KindQuestCompleted:       20,
 	KindReplicaHosted:        25,
+	// A vote is one of the CHEAPEST contributions available -- a single click -- so it
+	// cannot be worth a comparable amount or the cheapest action in the system becomes
+	// the best one. Five applied edits earn what one vote is worth, which keeps editing
+	// the better use of an hour while still paying the vote at all.
+	//
+	// IT IS NOT ZERO, and that is the load-bearing decision. A vote that pays nothing is
+	// not a firewall, it is a message that reviewing is worthless -- and the people who
+	// read an edit carefully enough to REJECT it are the ones the archive most needs.
+	// Paying only for agreement selects for the agreeable. The rule is 'pay for the
+	// JUDGEMENT', not 'pay only when you were right': an outcome-based reward cannot pay
+	// for a correct rejection, because by the time the outcome is known the vote has
+	// already been cast. See plan gate 9.
+	KindVoteCast: 2,
 }
 
 // LevelEnum is a trust tier (SPEC §6).
@@ -169,6 +192,12 @@ type Totals struct {
 	// countable kind -- currently a quest's bounty. Summed, not counted, because
 	// "a bounty is worth this much" is a total and not a tally.
 	BonusPoints int
+	// VotesCast counts votes cast on pending edits, paid for the JUDGEMENT and
+	// not the outcome (7.24.3 plan gate 9).
+	//
+	// Counted, not summed: a vote is worth exactly 1 whatever delta it was
+	// recorded with, so a weighted vote must not be able to inflate it.
+	VotesCast int
 }
 
 // Points is the weighted total of everything the user has contributed.
@@ -189,7 +218,12 @@ func (t Totals) Points() int {
 		// bounty is added on top. Folding the bounty into a multiplier here would
 		// make a quest worth PointsPerKind * (1 + bounty), which is a second
 		// interpretation of the same number living in a second place.
-		t.BonusPoints
+		t.BonusPoints +
+		// Votes earn trust by their WEIGHT like every other counted kind, and
+		// this term is what makes the payment mean anything: without it the count
+		// rises, the rollup records the event, and no level ever moves -- a
+		// reward paid into a field nothing reads.
+		t.VotesCast*PointsPerKind[KindVoteCast]
 }
 
 // LevelForPoints maps a point total to a level.

@@ -302,6 +302,9 @@ func (s *Trust) TotalsFor(ctx context.Context, userID uuid.UUID) (Totals, error)
 		// with the right counts and the wrong score, and the two would disagree
 		// with nothing reporting an error.
 		BonusPoints: rollup.BonusPoints,
+		// Carried for the same reason as BonusPoints: dropping it would report a
+		// reviewer with the right counts and the wrong score, silently.
+		VotesCast: rollup.VotesCast,
 	}, nil
 }
 

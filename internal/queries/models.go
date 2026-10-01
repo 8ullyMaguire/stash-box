@@ -987,6 +987,8 @@ type UserTrust struct {
 	BonusPoints          int                `db:"bonus_points" json:"bonus_points"`
 	// Granted status, not derived from level. Feeds elo.VoterWeight at vote-cast time.
 	IsVanguard bool `db:"is_vanguard" json:"is_vanguard"`
+	// Votes cast, paid for the JUDGEMENT and not the outcome (plan gate 9). Counts accept and reject alike: a reward tied to the outcome cannot pay for a correct rejection, and paying only for agreement selects for the agreeable.
+	VotesCast int `db:"votes_cast" json:"votes_cast"`
 }
 
 type WebhookDelivery struct {
