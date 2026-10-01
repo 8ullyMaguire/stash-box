@@ -251,6 +251,23 @@ type Querier interface {
 	CreateInviteKey(ctx context.Context, arg CreateInviteKeyParams) (InviteKey, error)
 	CreateModAudit(ctx context.Context, arg CreateModAuditParams) (ModAudit, error)
 	CreateOrReplaceFingerprint(ctx context.Context, arg CreateOrReplaceFingerprintParams) error
+	// Peer relationship queries. Phase 4 Step 2 (SPEC §7.17.3).
+	//
+	// Read-side and write-side for the signed agreement between two instances.
+	//
+	// REVOCATION IS FILTERED IN SQL HERE, ON EVERY READ, and that is the point.
+	// SPEC §7.17.3 makes a peer relationship revocable by either side at any time,
+	// and the plan's own verification for Step 2 is "a revoked peer returns from no
+	// query" — including discovery, which is the path a revocation is most likely
+	// to survive in because it was written first and tested last. A `revoked_at IS
+	// NULL` a caller can forget is a filter that will be forgotten; a revoked peer
+	// one query forgot is a peer the mesh still talks to.
+	//
+	// Expiry is NOT filtered here. An expired agreement is still a row, and the
+	// reader decides whether to honour it — see Relationship.Live. Folding expiry
+	// into SQL would make "lapsed" and "revoked" the same observation at every call
+	// site, which is precisely the distinction §7.17.3 needs kept.
+	CreatePeerRelationship(ctx context.Context, arg CreatePeerRelationshipParams) (PeerRelationship, error)
 	// Performer queries
 	CreatePerformer(ctx context.Context, arg CreatePerformerParams) (Performer, error)
 	CreatePerformerAliases(ctx context.Context, arg []CreatePerformerAliasesParams) (int64, error)
@@ -390,6 +407,11 @@ type Querier interface {
 	DeleteInviteKey(ctx context.Context, id uuid.UUID) error
 	DeleteNotificationsByEditComments(ctx context.Context, editID uuid.UUID) error
 	DeleteNotificationsByTargetID(ctx context.Context, id uuid.UUID) error
+	// Hard delete is NOT how revocation works; see RevokePeerRelationship. This exists
+	// for removing a relationship when the REGISTRY row is being purged and the
+	// relationship row must not outlive it, which the CASCADE on remote_instance_id
+	// already handles — so its only remaining caller is a test teardown.
+	DeletePeerRelationship(ctx context.Context, id uuid.UUID) error
 	DeletePerformer(ctx context.Context, id uuid.UUID) error
 	// Performer aliases
 	DeletePerformerAliases(ctx context.Context, performerID uuid.UUID) error
@@ -698,6 +720,14 @@ type Querier interface {
 	// Gets current URLs for target entity and merges with edit's added_urls/removed_urls
 	GetMergedURLsForEdit(ctx context.Context, id uuid.UUID) ([]GetMergedURLsForEditRow, error)
 	GetModAuditCount(ctx context.Context, arg GetModAuditCountParams) (int64, error)
+	// Deliberately does NOT filter revoked_at: this is the one read whose job is to
+	// answer "does this agreement exist, and is it revoked?" for an audit and for
+	// re-establishing a relationship. Every other read goes through
+	// QueryLivePeerRelationships.
+	GetPeerRelationship(ctx context.Context, id uuid.UUID) (PeerRelationship, error)
+	// The idempotency check before Create, so re-running a handshake updates rather
+	// than colliding on peer_relationships_pair_unique.
+	GetPeerRelationshipByPair(ctx context.Context, arg GetPeerRelationshipByPairParams) (PeerRelationship, error)
 	GetPerformerAliases(ctx context.Context, performerID uuid.UUID) ([]string, error)
 	// Performer images
 	GetPerformerImages(ctx context.Context, performerID uuid.UUID) ([]Image, error)
@@ -1079,6 +1109,13 @@ type Querier interface {
 	PerformersMissingField(ctx context.Context, limit int32) ([]uuid.UUID, error)
 	// Prepare a fingerprint move by dropping reports and dupe fingerprint submissions
 	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) ([]PruneSceneFingerprintsForMoveRow, error)
+	// The sanctioned read. Revoked rows are excluded in SQL, and the tier filter is
+	// applied by the caller so one query serves every tier selection.
+	//
+	// Ordered by tier rank then by remote id, so the same input yields the same
+	// order: clock or map-iteration order leaking into a peering list is a real and
+	// invisible bug, and the discovery path depends on a stable order to rank.
+	QueryLivePeerRelationships(ctx context.Context, localInstanceID uuid.UUID) ([]PeerRelationship, error)
 	// Matchup candidate selection (SPEC §9: "two performers side by side, who do you
 	// prefer, one click, next matchup").
 	// Draw a pool of performers eligible to appear in a matchup.
@@ -1179,6 +1216,11 @@ type Querier interface {
 	// candidates at the same time is a real race, and last-write-wins would silently
 	// discard one person's work.
 	ResolveIdentificationQuery(ctx context.Context, arg ResolveIdentificationQueryParams) (IdentificationQuery, error)
+	// Idempotent, and deliberately NOT `revoked_at = now()` unconditionally: a second
+	// revocation must not move the timestamp, because "when did we stop peering with
+	// this instance" is an audit question and re-revoking must not be able to answer
+	// it twice. The COALESCE keeps the FIRST revocation time.
+	RevokePeerRelationship(ctx context.Context, id uuid.UUID) (PeerRelationship, error)
 	// Replaces the hash. The OLD secret stops working immediately, which is the point:
 	// a rotation is what a user does after suspecting a leak, and a rotation that
 	// left the old secret valid would give no protection at all.

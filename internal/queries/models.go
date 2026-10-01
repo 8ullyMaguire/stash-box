@@ -387,6 +387,17 @@ type Notification struct {
 	Data      *json.RawMessage `db:"data" json:"data"`
 }
 
+type PeerRelationship struct {
+	ID                 uuid.UUID          `db:"id" json:"id"`
+	LocalInstanceID    uuid.UUID          `db:"local_instance_id" json:"local_instance_id"`
+	RemoteInstanceID   uuid.UUID          `db:"remote_instance_id" json:"remote_instance_id"`
+	Tier               string             `db:"tier" json:"tier"`
+	AgreementSignature string             `db:"agreement_signature" json:"agreement_signature"`
+	EstablishedAt      pgtype.Timestamptz `db:"established_at" json:"established_at"`
+	RevokedAt          pgtype.Timestamptz `db:"revoked_at" json:"revoked_at"`
+	AgreementExpiresAt pgtype.Timestamptz `db:"agreement_expires_at" json:"agreement_expires_at"`
+}
+
 type Performer struct {
 	ID              uuid.UUID              `db:"id" json:"id"`
 	Name            string                 `db:"name" json:"name"`
