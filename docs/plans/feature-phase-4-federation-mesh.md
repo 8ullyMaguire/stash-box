@@ -411,13 +411,30 @@ mechanically, and the items that cannot are recorded per step in
 | 6 Allocation | 101 | `instance/allocation.go`, `allocation_service.go` | `TestTheAllocationPrefersMoreCompleteMetadataAmongEquallyEnjoyableContent` | 26 mutations, 26 killed |
 | 7 Metadata sync | — | `federation/sync.go` | `TestTheSyncPayloadNeverContainsContentBytes` | reflection-guard discipline |
 | 7b Discovery | — | `federation/discovery.go` | `TestOneSlowPeerDoesNotFailTheQuery` | 17 mutations, 17 killed |
-| 8 Anonymity | 102 | `instance/anonymity.go` | `TestTheDefaultForANewUserIsPseudonymousWithNoContentSharing` | 18 mutations, 18 killed |
+| 8 Anonymity | 102 | `instance/anonymity.go` | `TestTheDefaultForANewUserIsPseudonymousWithNoContentSharing` | 21 mutations, 21 killed |
 
-Every step's sweep ended at zero survivors. In five of the eight steps the first
-sweep returned survivors, and in every case the survivor was a **test weaker than
-intended** rather than a working guard — a fixture that never reached the branch it
-claimed to pin. The five shapes are recorded in the `stash-box-r074-receiving-guard`
-skill.
+Every step's sweep ended at zero survivors, and the survivors were each re-run
+individually against a corrected mutation spec rather than written off.
+
+In every step the first sweep returned survivors, and with one exception the survivor
+was a **test weaker than intended** rather than a working guard — a fixture that never
+reached the branch it claimed to pin.
+
+The exception is worth recording because it was a different KIND of failure.
+`ListFederatingUsers` had no caller, and the test covering its anonymous-user
+exclusion ran its own inline copy of the query:
+
+```sql
+SELECT user_id, anonymity_level FROM anonymity_settings
+ WHERE anonymity_level <> 'anonymous' ORDER BY user_id
+```
+
+Deleting that filter from the real query left the suite green. **A test that asserts
+about a query must execute that query** — inline SQL in a test is a fork of the query,
+and the fork is what stays green. Fixed by giving the query a caller and testing
+through it; three mutations die there now, where none did before. That is the fifth
+sweep survivor with this shape, and the rule is in the
+`stash-box-r074-receiving-guard` skill.
 
 ## Explicitly not in this plan
 
