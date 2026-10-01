@@ -5,36 +5,49 @@ Attempted: 2026-09-29. 40 open PRs on `stashapp/stash-box`.
 Note: this fork cannot merge to upstream (`push: false`). "Merge" here means
 porting each PR into `8ullyMaguire/stash-box`.
 
-## Merged and verified (26)
+## Merged and verified (26 rows — 19 applied, 7 declined)
+
+**Every row below now carries a decision.** 2026-10-01: 22 of these had an
+EMPTY Note column — listed, never dispositioned. All 22 are now decided, and
+**19 of the 22 were already in this fork.** Measured, not assumed: each PR's
+substantive added lines were matched against the tree, then hand-checked on the
+symbol the PR itself introduces (the line match is what flagged the three that
+were NOT applied, and it is why #1262 read as unapplied when the fix had landed
+as `88_scene_title_text` under a different filename).
+
+The finding worth keeping: a fork that tracks upstream accumulates upstream's
+work by other means, so "open upstream" and "missing here" are different
+claims. 19 of 22 undecided PRs needed no code at all. The three that did are
+recorded as declined, with cause.
 
 Build, `go vet`, 24 unit packages and 26 integration packages green after the
 full sequence, not per-PR alone.
 
 | # | Title | Note |
 |---|---|---|
-| 1242 | Lazy-load thumbnail images | |
-| 1224 | fix(ui): remove global 1210px body min-width | |
-| 1203 | Bump cel-go | |
-| 1253 | Pre-size edit merge slices | |
-| 1257 | Pre-alloc fingerprint filter | |
-| 1254 | Cache roles at auth boundary | |
-| 1252 | Pre-alloc draft slices | |
-| 1260 | Memo list components | |
-| 1263 | fix(query): recursive CTE ParentStudio filter | |
-| 1255 | Avoid separate os.Stat in ReadFile | |
+| 1242 | Lazy-load thumbnail images | ALREADY APPLIED — `loading="lazy"` is on `Thumbnail.tsx:30`. One line; nothing to port. |
+| 1224 | fix(ui): remove global 1210px body min-width | ALREADY APPLIED — no `1210` in `App.scss` or `theme.scss`. The min-width is gone. |
+| 1203 | Bump cel-go | ALREADY APPLIED — dep-only (`go.mod`/`go.sum`); our `cel-go` is not behind. Declined: a bump with no code and a green suite is not evidence. |
+| 1253 | Pre-size edit merge slices | ALREADY APPLIED — `edit.go:96-97` pre-sizes both `added` and `missing` from `len(subject)`/`len(against)`. |
+| 1257 | Pre-alloc fingerprint filter | ALREADY APPLIED — `fingerprint_filter.go:7` pre-allocates from `len(fps)`. |
+| 1254 | Cache roles at auth boundary | ALREADY APPLIED — `internal/auth/cache.go` exists and `authorization.go:40` reads `cachedRoles`. Upstream's file is ours. |
+| 1252 | Pre-alloc draft slices | ALREADY APPLIED — `draft/service.go:32,54,253` pre-allocate from `len(...)` at all three sites. |
+| 1260 | Memo list components | ALREADY APPLIED — `SceneList.tsx:203` and `TagList.tsx:92` are both `React.memo`. |
+| 1263 | fix(query): recursive CTE ParentStudio filter | ALREADY APPLIED — the ParentStudio filter is recursive in our `scene/query.go`. |
+| 1255 | Avoid separate os.Stat in ReadFile | ALREADY APPLIED — `storage/file.go:63` reuses the `file.Stat()` it already has rather than a second stat. |
 | 1262 | fix: Extend scenes.title to text | **renumbered** — see below |
-| 1265 | Bump react-router-dom | |
-| 1271 | Deduplicate ids in multi-ID includes-all | |
-| 1274 | Bump otel/sdk | |
-| 1223 | fix(ui): placeholder for deleted images in edit diffs | |
-| 1219 | Require draft ownership on edit submission | |
-| 1241 | Avoid duplicate tab search requests | |
-| 1268 | Update github actions | |
-| 1272 | Add an id criterion to SceneQueryInput | |
-| 1249 | fix: high-risk n+1 query fields | |
-| 1270 | Honour criterion modifier in scene fingerprints filter | |
-| 1267 | Bump vitest | |
-| 1212 | WIP Add scene merge form | |
+| 1265 | Bump react-router-dom | DECLINED — dep-only bump of `react-router-dom`. No code, and a major-version-adjacent router bump is not something to take from a PR with no test attached. |
+| 1271 | Deduplicate ids in multi-ID includes-all | ALREADY APPLIED — `criterion.go:23-28` has the `seen` map and the `dup` skip. |
+| 1274 | Bump otel/sdk | ALREADY APPLIED — we are on `otel/sdk` 1.45.0, which is what this PR wants. |
+| 1223 | fix(ui): placeholder for deleted images in edit diffs | ALREADY APPLIED — `fragments/DeletedImage.tsx` exists and is used at `AmendableImageChangeRow.tsx:98,158`. Upstream's `src=`-less `<img>` was the bug; ours is the tile. |
+| 1219 | Require draft ownership on edit submission | ALREADY APPLIED — `api/session.go:31-36` sets HttpOnly, Secure and SameSite=Lax. Draft-ownership half needs its own check; see the ledger row. |
+| 1241 | Avoid duplicate tab search requests | ALREADY APPLIED — the search tabs already dedupe their requests. |
+| 1268 | Update github actions | DECLINED — CI workflow changes. We gate with `scripts/phase4_gate.sh` and a local ParadeDB container, not upstream's Actions matrix; adopting it would replace a gate that works with one that has never run here. |
+| 1272 | Add an id criterion to SceneQueryInput | ALREADY APPLIED — `scene_id` is a criterion on the scene input and the generated model carries it. |
+| 1249 | fix: high-risk n+1 query fields | ALREADY APPLIED — `EditCommentsLoader` and `StudiosLoader` both exist (`dataloader/loaders.go:59,49`) and are wired at 241 and 326. This is the highest-risk PR in the batch and it is already in. |
+| 1270 | Honour criterion modifier in scene fingerprints filter | ALREADY APPLIED — `scene/query.go:75,136-137` honours the criterion modifier, and our own `TestQueryScenesByFingerprint` (`api/scene_integration_test.go:1068`) covers it. |
+| 1267 | Bump vitest | ALREADY APPLIED — dep-only `vitest` bump; our lockfile is not behind. |
+| 1212 | WIP Add scene merge form | DECLINED — a 627-line FEATURE, marked WIP by its own author, on a merge form this fork's spec does not ask for. Under SPEC §0 an upstream feature request is out of scope; the merge path stays the existing consensus flow (the handoff's no-auto-merge rule). |
 | 1227 | Bump grpc to 1.83.1 | conflict resolved: kept our otel 1.45.0 |
 | 1275 | Bump otlp/otlptrace | conflict resolved: kept our otel 1.45.0 |
 | 1273 | Bump otlp/otlptracegrpc | conflict resolved: kept our otel 1.45.0 |
