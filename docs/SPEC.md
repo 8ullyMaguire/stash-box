@@ -1353,6 +1353,87 @@ pending items, and the same board is the source of a "first five edits" funnel.
 outcome is a reward for a position, which is §7.20's refusal — the same rule, the
 same reason, a third section.
 
+#### 7.24.16 The decaying balance — one pool for standing and for spending
+
+Adopted 2026-10-01, replacing the flat-forever accumulation in §7.12 and the
+per-kind weighting in `internal/service/trust`. A contributor's balance is now a
+function of what they did AND how recently, and it is the same number that
+funds a bounty.
+
+**Why replace rather than extend.** The flat score has one property and it is
+the wrong one: it is unbounded in time. A balance earned in a burst three
+years ago and never touched still outranks a curator who worked this month,
+and the only way to express "this person is gone" is to remove the row.
+Decay makes absence legible without deleting anyone's history.
+
+**The rule, in one line.** Idle for `TrustDecayGraceDays` (default 30) and the
+balance begins to fall; at `TrustDecayFullDays` (default 120) it is zero. The
+curve is linear in between, because a curve with a knee is a curve nobody can
+reason about when a moderator asks why someone's number moved.
+
+| | default | meaning |
+|---|---|---|
+| `TrustDecayGraceDays` | 30 | idle time before decay starts |
+| `TrustDecayFullDays` | 120 | idle time at which the balance is zero |
+
+Both configurable, and both validated against each other: a full period at
+or below the grace period is a configuration error, because the rule would
+have no interval in which to decay and would silently mean "either no decay
+or instant zero".
+
+**Decay is a function of the balance, not a second number.** Level is
+`LevelForBalance(balance)` — one exported curve, one place to change it. Two
+stored numbers that must agree create a state where a user holds Curator
+while holding Public's points, and neither row is wrong.
+
+**Decay does not touch history.** An applied edit stays applied and stays
+attributed to whoever applied it. A solved identification stays solved. A
+completed quest stays completed. Decay governs what a user may do NEXT, not
+what the archive already accepted; a user's history is a record of what
+happened, and rewriting it would make the archive's own provenance
+unreliable.
+
+**One pool, deliberately.** The same balance that sets the level funds a
+bounty, so decay shrinks the wallet as well as the standing. The alternative
+— a separate non-decaying credit balance — was considered and rejected: two
+currencies means two numbers for a user to hold, and the decaying one becomes
+the one they are told to farm, because the non-decaying one is what pays.
+
+The consequence is stated here rather than discovered later: **a decayed
+balance cannot be spent.** An author who sets a bounty and then goes quiet
+for four months has their escrowed points decay, and the bounty becomes
+underfunded. Two rules follow, both required rather than optional:
+
+- **Bounty funds are held, not drawn.** A bounty escrows into a held
+  balance, and held balance is exempt from decay. Decay reaches only the
+  spendable balance. So an abandoned bounty decays, but a bounty whose
+  author is still here does not.
+- **Unfunded bounties close rather than go negative.** A bounty whose held
+  balance no longer covers its price closes, and the record says why.
+
+Exemption-by-holding is also what makes the one-pool choice coherent: a
+balance is money, and money you have set aside is not the same thing as
+money you are spending.
+
+**What a balance buys.** A bounty on an obscure field or a whole entity, and
+a tip on a solved identification-board query (§7.5) — both are
+contributor-to-contributor transfers, which is what makes one pool
+defensible. §7.24.3's authored-bounty model already requires a promisor, so
+a bounty has an author to hold funds from the moment it is created.
+
+**Solved, not adopted as written.** The request was for something "other
+than XP". The mechanism delivered is the same points with a time dimension
+added, not a second currency, and the reason is that §7.20 and §7.24.3
+already decided a bounty is a promise made by a person: a second currency
+adds no way to be wrong about that promise, and adds a conversion rate
+between two balances that both change over time.
+
+**Carried forward, not built here.** The relation between a bounty and the
+trust it buys is deliberately left open: a large bounty paid to a
+newcomer raises their balance, and whether that is desirable is a policy
+question this section does not settle. Recorded so it is not discovered by
+accident.
+
 #### 7.24.11 Preservation and archival — adopted, deferred to its phase
 
 Recorded here so the ideas are not lost, and so their data dependencies are

@@ -100,6 +100,115 @@ the tree.
 
 ---
 
+## §7.24.16 — the decaying balance
+
+The last of the currency work, and the one that changes a number every other
+section reads. `internal/service/trust` currently stores events and rolls them
+up with no time dimension, so a balance earned years ago is indistinguishable
+from one earned this week. This adds the time dimension and makes the rollup a
+function of it.
+
+**`[DB]` migration 109 — `held` is a column, not a new table.**
+
+```sql
+ALTER TABLE user_trust ADD COLUMN held_points INTEGER NOT NULL DEFAULT 0
+    CONSTRAINT user_trust_held_points_non_negative CHECK (held_points >= 0);
+```
+
+`held_points` is the escrow for bounties this user has authored. It is a
+column rather than a second table because it is one number with one owner and
+one lifecycle; a table would buy nothing but a join. It is exempt from decay,
+which is the rule that makes the single-pool decision coherent — see the
+SPEC section on why a decayed balance must not be spendable.
+
+Decay is **not** stored. It is computed from the last activity timestamp on
+the existing rollup, so there is no nightly job, no sweep, and no way for a
+stored balance and a computed one to disagree.
+
+**`[BE]` `internal/service/trust/decay.go` — pure, and pure is the point.**
+
+```go
+// DecayedBalance is the balance after idle decay.
+//
+// Linear between the grace period and the full period, and zero outside it.
+// A curve with a knee cannot be explained to a moderator whose number moved,
+// so there isn't one.
+func DecayedBalance(balance int, lastActivity time.Time, now time.Time, cfg DecayConfig) int
+```
+
+Arguments rather than package-level config reads, so the whole curve is
+testable without a database and without touching global state. The caller
+resolves the config and the clock.
+
+`LevelForBalance(int) LevelEnum` is the one exported threshold curve, and
+`DecayedBalance` is the only thing that produces the integer it takes. That
+is the whole of "the level is derived, not stored".
+
+**`[BE]` the rollup stops being a bare sum.** `user_trust` currently stores
+`ApprovedEdits`, `RejectedEdits` and friends, and the level is computed from
+the weighted sum of those. The balance becomes
+`DecayedBalance(weightedSum, lastActivity)`, and the level comes from that.
+A user whose last activity was five months ago reads as Level 0 on every
+surface, including the ones that never touch a quest or a bounty.
+
+**`[CFG]` two new settings, validated against each other.**
+
+```go
+TrustDecayGraceDays int  // default 30
+TrustDecayFullDays  int  // default 120
+```
+
+A full period at or below the grace period is refused at startup rather than
+silently meaning "either no decay or instant zero" — the same fail-loud rule
+`config.GetVoteApplicationThreshold()`'s callers already rely on.
+
+**What is deliberately NOT built.** No scheduled decay job, because decay is
+computed at read time and a job would be a second source of truth that can
+disagree with the first. No notification for "your balance decayed" — it is
+visible on the user's own trust page and a notification for it would be an
+urge to farm.
+
+**Gates.**
+
+1. **An idle contributor's balance falls, and reaches zero at the full
+   period.** A curator with a 2000-point balance, last active 150 days ago,
+   reads as zero. Not "reads lower" — reads as zero, because that is what
+   the rule says.
+2. **Decay starts at the grace period, not before.** At 29 days idle the
+   balance is untouched; at 31 it has fallen. A test that only checks the
+   endpoints passes against a rule that began decaying immediately.
+3. **The level follows the decayed balance, and cannot disagree with it.**
+   Balance in Level 1's range with 200 days idle gives Level 0. There is no
+   stored level to be stale, which is the point.
+4. **Decay touches no history.** An applied edit stays applied and stays
+   attributed after its author has decayed to zero; a solved identification
+   stays solved. Assert on the edit row, not on the author's level.
+5. **Held points do not decay.** A user with 500 spendable and 800 held,
+   idle 150 days, has 0 spendable and 800 held. The bounty they funded is
+   still funded.
+6. **A bounty whose held balance no longer covers its price closes with a
+   reason.** The alternative — silently underfunded — is what this gate
+   exists to prevent.
+7. **A bounty costs the author held points, not spendable points at
+   settlement.** Held is reserved at authoring time; the transfer moves it.
+   So an author cannot spend the same points twice, which is the double-spend
+   a single balance invites.
+8. **A rejected bounty returns its held points to the spendable balance,
+   where they then decay normally.** Refunding into an exempt balance would
+   be a way to make decay meaningless.
+
+**Firewall, inherited not invented.** A bounty pays for WORK, never for a
+position: §7.20's rule, and §7.24.3's authored-only rule. A vote XP is for
+the vote (plan gate 9). A verified-unknown earns nothing (§7.24.1). Nothing
+in this section may pay for the OUTCOME of a judgement, and gate 3 of the
+existing list is the model.
+
+**Migration numbering.** 109, following 108_completion_field_weights. Phase
+3a now occupies 103–109 and no existing migration is edited — the harness
+replays every one on entry to any integration package, so a rewritten
+migration is a different schema than the next branch receives.
+
+
 ## Definition of done — behavioral gates
 
 Each gate is a test, not a claim. Where a firewall is involved, the test is
