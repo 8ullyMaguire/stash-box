@@ -483,6 +483,74 @@ func submitRawModify(t *testing.T, author, performer uuid.UUID) *models.Edit {
 	return &models.Edit{ID: id, Operation: models.OperationEnumModify.String()}
 }
 
+// TestTheTwoReasonCodesAreNotInterchangeable is Gate 2, and it is the test that decides
+// whether the reason code is load-bearing or decorative.
+//
+// SPEC: "Two reason codes that are not interchangeable. not_publicly_knowable
+// suppresses a gap; not_yet_looked does not. Gate 2 in the plan fails if they behave the
+// same."
+//
+// Written as a TABLE, and the second row asserts the OPPOSITE outcome of the first on
+// the same field, on the same performer, through the same code path. Asserting each one
+// against a different field would let both pass while the reason code was ignored
+// entirely -- a bug where reason_code is stored but never read passes "the gap
+// disappears" and "the gap stays" on two different entities, because each row's expected
+// answer happens to match what an unimplemented suppression would do anyway.
+func TestTheTwoReasonCodesAreNotInterchangeable(t *testing.T) {
+	svc := testutil.Factory().Edit()
+	voter := createUser(t)
+
+	cases := []struct {
+		reason         string
+		wantSuppressed bool
+	}{
+		{models.VerifyReasonNotPubliclyKnowable, true},
+		{models.VerifyReasonNotYetLooked, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.reason, func(t *testing.T) {
+			performer := newPerformer(t)
+			submitted, err := svc.CreateVerifyEdit(asUser(context.Background(), createUser(t)), models.VerifyEditInput{
+				EntityType: "performer",
+				EntityID:   performer,
+				Field:      string(completion.FieldBirthdate),
+				ReasonCode: tc.reason,
+			})
+			require.NoError(t, err)
+
+			voteCtx := asUser(context.Background(), voter)
+			_, err = svc.CreateVote(voteCtx, models.EditVoteInput{
+				ID: submitted.ID, Vote: models.VoteTypeEnumAccept,
+			})
+			require.NoError(t, err)
+			applied, err := svc.Apply(voteCtx, models.ApproveEditInput{ID: submitted.ID})
+			require.NoError(t, err)
+			require.True(t, applied.Applied)
+
+			// Both cases wrote an assertion row. That is the control: the difference
+			// below is about what the row DOES, not about whether it exists.
+			require.True(t, assertionExists(t, performer, "birthdate"),
+				"the assertion is in the database either way")
+
+			scored, err := testutil.Factory().Completion().PerformerWithVerifications(
+				context.Background(), performer)
+			require.NoError(t, err)
+
+			if tc.wantSuppressed {
+				assert.NotContains(t, scored.Missing, completion.FieldBirthdate,
+					"not_publicly_knowable suppresses the gap")
+				assert.NotContains(t, scored.Unsuppressed, completion.FieldBirthdate)
+			} else {
+				assert.Contains(t, scored.Missing, completion.FieldBirthdate,
+					"not_yet_looked does NOT suppress: the gap stays, and stays farmable")
+				assert.Contains(t, scored.Unsuppressed, completion.FieldBirthdate,
+					"so it is offered as work rather than quietly written off")
+			}
+		})
+	}
+}
+
 func countEdits(t *testing.T) int {
 	t.Helper()
 	var n int
