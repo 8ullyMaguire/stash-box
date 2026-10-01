@@ -107,6 +107,28 @@ func (s *Edit) recordTrustEvent(ctx context.Context, edit *models.Edit, kind tru
 	if edit.Bot {
 		return
 	}
+	// 7.24.1: "No XP for asserting one on an entity you just edited. Otherwise
+	// verified-unknown becomes the cheapest XP-per-minute farm in the system."
+	//
+	// The guard is HERE, in the one funnel every accept reaches, rather than at the
+	// VERIFY apply site. Two reasons, and both are about the property rather than the
+	// code: a gate next to the single place trust is recorded cannot be bypassed by a
+	// future edit operation that pays out the same way, and this is the same shape as
+	// the bot guard two lines above -- a category of edit that earns nothing, decided
+	// where the earning happens.
+	//
+	// The reward is dropped, not the edit. 7.24.1 makes the assertion a low-risk
+	// high-value edit that should be EARNABLE by trust; refusing it outright would
+	// hollow out the trust model the same feature depends on.
+	//
+	// It returns, rather than recording a zero-delta event, because the dedup key is the
+	// EDIT ID: a zero-delta row would occupy the one key that stops this edit paying
+	// twice, and a verify edit pays nothing either way -- so the row would earn nothing
+	// and cost an index entry on every assertion ever made.
+	if edit.Operation == models.OperationEnumVerify.String() {
+		logger.Debugf("verified-unknown edit %s applied with no trust awarded (7.24.1)", edit.ID)
+		return
+	}
 
 	// The edit id is the dedup entity: an edit is applied at most once, so this
 	// key is a genuine exactly-once guard. If a future code path ever applies

@@ -22,6 +22,7 @@ package edit_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/gofrs/uuid"
@@ -33,6 +34,7 @@ import (
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/completion"
 	"github.com/stashapp/stash-box/internal/service/edit"
+	"github.com/stashapp/stash-box/internal/service/trust"
 )
 
 // q returns a handle for direct database reads in setup and in the OBSERVATIONS.
@@ -320,6 +322,165 @@ func TestNotYetLookedSurvivesTheWholeConsensusPath(t *testing.T) {
 	assert.Contains(t, scored.Missing, completion.FieldHairColor,
 		"'nobody has looked' does not suppress: the gap stays and stays farmable")
 	assert.Contains(t, scored.Unsuppressed, completion.FieldHairColor)
+}
+
+// countTrustEvents is how many events of a kind this user has for one edit.
+//
+// Scoped by user, kind AND entity, following internal/api's trust_emitters test: a
+// global count would include rows from other tests in the same shared database, which
+// is the trap that has already bitten three separate tests in this repo.
+func countTrustEvents(t *testing.T, userID uuid.UUID, kind trust.KindEnum, editID uuid.UUID) int {
+	t.Helper()
+	var count int
+	require.NoError(t, testutil.DB().QueryRow(context.Background(),
+		`SELECT count(*) FROM trust_events
+		  WHERE user_id = $1 AND kind = $2 AND entity_type = 'edit' AND entity_id = $3`,
+		userID, string(kind), editID).Scan(&count))
+	return count
+}
+
+// TestAVerifiedUnknownEarnsNoTrust is Gate 3, and it is the cheapest-farm firewall.
+//
+// SPEC 7.24.1: "No XP for asserting one on an entity you just edited. Otherwise
+// verified-unknown becomes the cheapest XP-per-minute farm in the system -- the same
+// shape 7.20 rejected for vanguards, applied here for the same reason."
+//
+// The assertion is about the EVENT TABLE, not about a level. A level is a rollup that
+// moves for other reasons, so asserting on it would pass against an implementation that
+// paid the event and lost the rollup somewhere else, and fail against one that paid
+// correctly but whose level had not been recomputed yet.
+//
+// The control is the point: a MODIFY edit on the same performer, by the same kind of
+// user, through the same funnel, DOES earn. Without it this test would also pass on an
+// implementation where nothing in the system ever paid anybody.
+func TestAVerifiedUnknownEarnsNoTrust(t *testing.T) {
+	svc := testutil.Factory().Edit()
+	voter := createUser(t)
+
+	t.Run("a verify edit pays nothing", func(t *testing.T) {
+		contributor := createUser(t)
+		performer := newPerformer(t)
+
+		submitted, err := svc.CreateVerifyEdit(asUser(context.Background(), contributor), models.VerifyEditInput{
+			EntityType: "performer",
+			EntityID:   performer,
+			Field:      string(completion.FieldBirthdate),
+			ReasonCode: models.VerifyReasonNotPubliclyKnowable,
+		})
+		require.NoError(t, err)
+
+		voteCtx := asUser(context.Background(), voter)
+		_, err = svc.CreateVote(voteCtx, models.EditVoteInput{
+			ID: submitted.ID, Vote: models.VoteTypeEnumAccept,
+		})
+		require.NoError(t, err)
+
+		applied, err := svc.Apply(voteCtx, models.ApproveEditInput{ID: submitted.ID})
+		require.NoError(t, err)
+		require.True(t, applied.Applied, "the edit applied -- otherwise this proves nothing")
+
+		assert.True(t, assertionExists(t, performer, "birthdate"),
+			"the assertion landed, so the absence of trust is a CHOICE and not a broken path")
+		assert.Equal(t, 0, countTrustEvents(t, contributor, trust.KindEditApproved, submitted.ID),
+			"7.24.1: no XP for a self-affirming verified-unknown. Paying here would make "+
+				"\"not publicly knowable\" the cheapest XP-per-minute farm in the system.")
+	})
+
+	t.Run("the control: an ordinary edit on the same entity DOES pay", func(t *testing.T) {
+		contributor := createUser(t)
+		performer := newPerformer(t)
+
+		// A MODIFY edit, so the ONLY difference from the subtest above is the edit's
+		// operation.
+		//
+		// Written by hand rather than through CreatePerformerEdit. Two reasons, both
+		// learned the hard way: that path needs asRequest (it reads
+		// utils.Arguments(ctx).Field("input"), and gqlgen's GetOperationContext PANICS
+		// without one), and it needs a fully-populated Details, without which
+		// PerformerEditFromCreate nil-derefs. Neither has anything to do with the trust
+		// funnel this control exists to observe, and both panics read as production
+		// crashes rather than as a malformed fixture.
+		//
+		// CreateVerifyEdit needs neither, because a verify payload is a whole value
+		// rather than a partial field diff, so nothing asks which fields were set.
+		submitted := submitRawModify(t, contributor, performer)
+
+		voteCtx := asUser(context.Background(), voter)
+		_, err := svc.CreateVote(voteCtx, models.EditVoteInput{
+			ID: submitted.ID, Vote: models.VoteTypeEnumAccept,
+		})
+		require.NoError(t, err)
+		applied, err := svc.Apply(voteCtx, models.ApproveEditInput{ID: submitted.ID})
+		require.NoError(t, err)
+		require.True(t, applied.Applied, "the control edit applied")
+
+		assert.Equal(t, 1, countTrustEvents(t, contributor, trust.KindEditApproved, submitted.ID),
+			"an ordinary edit still pays, so the guard above is specific to VERIFY "+
+				"rather than this test passing because nothing ever pays anybody")
+	})
+}
+
+// submitRawModify writes a MODIFY edit directly, for the trust control.
+//
+// Deliberately below the service. Two things the service path needs are irrelevant to
+// what this control observes, and both of them cost a panic: CreatePerformerEdit needs
+// asRequest (it reads utils.Arguments(ctx).Field("input"), and gqlgen's
+// GetOperationContext PANICS without one) and needs a fully-populated Details (without
+// which PerformerEditFromCreate nil-derefs).
+func submitRawModify(t *testing.T, author, performer uuid.UUID) *models.Edit {
+	t.Helper()
+	id := uuid.Must(uuid.NewV7())
+
+	// The payload must satisfy three things at once, each of which is a panic or a
+	// silent non-apply if missed:
+	//
+	//   - BOTH new_data and old_data, because IsDestructive() checks
+	//     `if data.New.Name != nil` and then derefs `data.Old.Name` WITHOUT a guard. A
+	//     payload carrying new_data alone nil-derefs three frames from the row that
+	//     caused it, inside tallyVotes. Every CreatePerformerEdit-built payload sets
+	//     both, which is why no existing test meets it -- but the guard on New sits one
+	//     line from where the one on Old belongs.
+	//   - The name must MATCH, because MODIFY-on-a-performer carries an optimistic
+	//     concurrency prerequisite: a rename asserts "this was the name I saw". A
+	//     placeholder is refused with `Prerequisite failed: Expected name to be X, but
+	//     was Y` -- the system correctly declining to clobber a concurrent edit, which
+	//     reads like something else entirely.
+	//   - modify_aliases, because a performer rename without it is destructive, and one
+	//     accept will not carry it: it must wait out GetMinDestructiveVotingPeriod.
+	//
+	// So: the performer's real name, unchanged, with the flag set. The control wants
+	// the simplest path through ApplyEdit, because its subject is the trust funnel and
+	// not the vote threshold.
+	currentName := "Subject " + performer.String()
+	payload, err := json.Marshal(map[string]any{
+		"new_data":       map[string]any{"name": currentName},
+		"old_data":       map[string]any{"name": currentName},
+		"modify_aliases": true,
+	})
+	require.NoError(t, err, "building the control edit payload")
+
+	_, err = q().CreateEdit(context.Background(), queries.CreateEditParams{
+		ID:         id,
+		UserID:     uuid.NullUUID{UUID: author, Valid: true},
+		TargetType: models.TargetTypeEnumPerformer.String(),
+		Operation:  models.OperationEnumModify.String(),
+		Data:       payload,
+		Status:     models.VoteStatusEnumPending.String(),
+	})
+	require.NoError(t, err, "writing the control MODIFY edit")
+
+	// created_at must be stamped, and stamped HERE: CreateEditParams has no CreatedAt
+	// field at all, because sqlc omits a column the database defaults and so there is
+	// nowhere to pass one. resolveEditStatus -> editOpenedAt(edit) needs it.
+	_, err = testutil.DB().Exec(context.Background(),
+		`UPDATE edits SET created_at = now() WHERE id = $1`, id)
+	require.NoError(t, err, "stamping the control edit's opened-at")
+
+	err = q().CreatePerformerEdit(context.Background(), queries.CreatePerformerEditParams{
+		EditID: id, PerformerID: performer,
+	})
+	require.NoError(t, err, "pointing the control edit at its target")
+	return &models.Edit{ID: id, Operation: models.OperationEnumModify.String()}
 }
 
 func countEdits(t *testing.T) int {
