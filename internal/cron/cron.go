@@ -3,6 +3,8 @@ package cron
 import (
 	"context"
 
+	"time"
+
 	"github.com/robfig/cron/v3"
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/semaphore"
@@ -15,6 +17,17 @@ import (
 )
 
 const tracerName = "github.com/stashapp/stash-box/internal/cron"
+
+// webhookDispatchBatch bounds one tick.
+//
+// Bounded because Dispatch delivers SERIALLY and each attempt can block on a remote
+// endpoint that accepts the connection and then stalls. Unbounded, one slow endpoint
+// would hold the semaphore until it finished and the queue would stop draining for
+// EVERY subscriber rather than for the slow one.
+//
+// 100 is generous for a minute tick and small enough that a wedged endpoint delays
+// the tail by seconds rather than minutes.
+const webhookDispatchBatch = 100
 
 var sem = semaphore.NewWeighted(1)
 
@@ -43,6 +56,48 @@ func (c Cron) processEdits() {
 	// Trigger notifications for all closed edits
 	for _, edit := range closedEdits {
 		c.fac.Notification().OnApplyEdit(ctx, edit)
+	}
+}
+
+// dispatchWebhooks delivers queued webhook payloads to their endpoints.
+//
+// THE OTHER HALF OF GATE 10, and without it the first half is theatre. Enqueue writes
+// webhook_deliveries rows; nothing else in the box ever read them, so a subscriber would
+// have registered, received no error, and silently never been called -- the worst failure
+// mode for a notification feature, because it looks like working.
+//
+// THE SEMAPHORE IS NOT DECORATIVE. The claim query is FOR UPDATE SKIP LOCKED precisely so
+// TWO INSTANCES of this box do not both take the same row, which is what makes the feature
+// correct on a second replica; the semaphore only stops ONE replica overlapping itself.
+// Both layers are load-bearing and they are not redundant.
+//
+// THE INTERVAL IS 1m, matching the other minute-scale jobs. A completion notification that
+// arrives an hour late is a changelog entry, so the tick has to be fast enough for the
+// payload to mean anything -- and the retry backoff inside the service handles a
+// subscriber that is down, so a tight tick costs nothing when things are healthy.
+func (c Cron) dispatchWebhooks() {
+	if !sem.TryAcquire(1) {
+		logger.Debug("Webhook cronjob failed to start, already running.")
+		return
+	}
+	defer sem.Release(1)
+
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.dispatchWebhooks")
+	defer span.End()
+
+	result, err := c.fac.Webhook().Dispatch(ctx, time.Now(), webhookDispatchBatch)
+	tracing.RecordError(span, err)
+	if err != nil {
+		logger.Errorf("Error dispatching webhooks: %s", err)
+		return
+	}
+
+	// Info only when something happened. A tick that attempts nothing is the normal case
+	// on a quiet box, and a line per minute for a no-op trains an operator to ignore this
+	// file -- which is how a genuinely stuck queue gets missed.
+	if result.Attempted > 0 {
+		logger.Infof("Webhooks: attempted %d, delivered %d, retried %d, abandoned %d",
+			result.Attempted, result.Delivered, result.Retried, result.Abandoned)
 	}
 }
 
@@ -156,6 +211,11 @@ func Init(fac service.Factory) {
 	}
 
 	_, err = c.AddFunc("@every 1m", cronJobs.cleanTokens)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	_, err = c.AddFunc("@every 1m", cronJobs.dispatchWebhooks)
 	if err != nil {
 		panic(err.Error())
 	}

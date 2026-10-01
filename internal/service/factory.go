@@ -53,6 +53,7 @@ import (
 	"github.com/stashapp/stash-box/internal/service/trust"
 	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stashapp/stash-box/internal/service/usertoken"
+	"github.com/stashapp/stash-box/internal/webhook"
 )
 
 // Factory provides access to all services with centralized database connection management
@@ -232,9 +233,23 @@ func (f *Factory) Invite() *invite.Invite {
 }
 
 // Trust returns a TrustService instance
+// Webhook returns a webhook.Service instance.
+//
+// Built lazily off the shared queries handle, like every other accessor here, because the
+// webhook service is stateless apart from its queries and an http.Client it can be given
+// later (WithClient, WithClock) for tests and for a configured transport.
+func (f *Factory) Webhook() *webhook.Service {
+	return webhook.NewService(queries.New(f.db))
+}
+
 // Award returns an AwardService instance.
+//
+// The webhook service is attached here, and this is the ONLY place the two are wired:
+// before this, webhook.Service was fully implemented and completely unreachable --
+// constructed by nothing, enqueued by nothing, dispatched by nothing. A service that
+// exists and is never built is a feature that reads as done.
 func (f *Factory) Award() *award.Service {
-	return award.NewService(f.Trust())
+	return award.NewService(f.Trust(), f.Webhook())
 }
 
 // Review returns a review service instance.

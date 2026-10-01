@@ -1440,7 +1440,28 @@ type Querier interface {
 	// The overlap operator again, and the reason is the same as the directory's array
 	// filters: an endpoint subscribed to ["scene.added", "scene.updated"] wants
 	// scene.added, and containment (@>) would require an exact list match.
-	ListWebhookEndpointsForEvent(ctx context.Context, dollar_1 []string) ([]WebhookEndpoint, error)
+	//
+	// THE CAST IS ON THE PARAMETER, NOT ON AN ARRAY LITERAL, and the difference is a real
+	// runtime bug rather than a style choice. It read:
+	//
+	//     event_types && ARRAY[$1]::TEXT[]
+	//
+	// and it does not work. ARRAY[$1] makes PostgreSQL infer $1 as TEXT and then cast it to
+	// a one-element array, so the param reaches the driver as OID 25 (text) while sqlc has
+	// generated a []string, and pgx refuses it:
+	//
+	//     unable to encode []string{"..."} into text format for text (OID 25):
+	//     cannot find encode plan
+	//
+	// Nothing warns. The query is syntactically valid, sqlc generates the []string parameter
+	// without complaint, and the failure appears only when the statement RUNS -- as an
+	// Enqueue that finds no subscribers, which reads as "nobody subscribed to this event"
+	// rather than as a type error. site_directory.sql does the same overlap correctly by
+	// casting a NAMED param, which is the shape to copy.
+	//
+	// sqlc.arg(...) rather than a positional $1, so the parameter keeps a name and the
+	// generated signature stays readable.
+	ListWebhookEndpointsForEvent(ctx context.Context, eventTypes []string) ([]WebhookEndpoint, error)
 	LoadClusterSubmissions(ctx context.Context, fingerprintIds []int) ([]LoadClusterSubmissionsRow, error)
 	LoadLinkedOshashSubmissions(ctx context.Context, phashFingerprintIds []int) ([]LoadLinkedOshashSubmissionsRow, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error

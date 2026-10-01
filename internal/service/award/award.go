@@ -53,11 +53,31 @@ type Trust interface {
 // Service awards trust points.
 type Service struct {
 	trust Trust
+
+	// webhooks announces completions to subscribers (plan gate 10).
+	//
+	// NILABLE AND GUARDED, deliberately. Trust is required -- an award without it is
+	// meaningless -- but a webhook is a side-effect, and a caller that wired the award
+	// service before the webhook one must keep working. The guard is at the emit site,
+	// not here, so "the dependency is absent" is handled where it is discovered and the
+	// primary path never has to know about it.
+	webhooks Webhooks
 }
 
 // NewService builds the award service.
-func NewService(trustService Trust) *Service {
-	return &Service{trust: trustService}
+//
+// Variadic, so the webhook dependency is OPTIONAL at every existing call site rather than
+// a required argument that would break the factory and every test that constructs the
+// service. WithWebhooks is the explicit way to attach it; a service built without one
+// still awards correctly and simply announces nothing.
+func NewService(trustService Trust, webhooks ...Webhooks) *Service {
+	s := &Service{trust: trustService}
+	for _, w := range webhooks {
+		if w != nil {
+			s.webhooks = w
+		}
+	}
+	return s
 }
 
 // QuestCompletionInput is a finished curation quest.
@@ -69,6 +89,22 @@ type QuestCompletionInput struct {
 	// two curators claiming two items of the same quest are two partial
 	// contributions and neither has finished anything.
 	QuestID uuid.UUID
+	// EntityType and Field name the gap this quest asked for, and they exist on
+	// this input so the webhook payload can be built WITHOUT a lookup.
+	//
+	// Passed rather than read here, and that is a privacy decision rather than a
+	// convenience one. The event's payload is an ALLOWLIST of public fields, and the
+	// tempting implementation -- read the quest, resolve the entity, put its name in
+	// the payload -- is exactly the line that turns a privacy boundary into a
+	// convention. The caller passes the two short strings that are already public, so
+	// no lookup that could reach for user content ever happens inside this package.
+	//
+	// Empty is allowed: the award does not depend on them, so an old caller that does
+	// not set them still awards correctly and emits a payload with two empty strings.
+	// That is better than refusing the award over a notification field.
+	EntityType string
+	Field      string
+
 	// BountyPoints is the quest's stored bounty, passed in rather than read here.
 	//
 	// Passed, not fetched, so the award uses the SAME number the curator was
@@ -143,6 +179,7 @@ func (s *Service) QuestCompletion(ctx context.Context, in QuestCompletionInput) 
 		// for the same quest would be silently discarded as a duplicate. That is
 		// the exact failure the zero-delta guard in RecordEvent exists to stop,
 		// and it is why this is an early return and not a zero-valued event.
+		s.enqueueCompletedQuest(ctx, in, in.EntityType, in.Field, total)
 		return total, nil
 	}
 
@@ -155,6 +192,8 @@ func (s *Service) QuestCompletion(ctx context.Context, in QuestCompletionInput) 
 	}); err != nil {
 		return 0, err
 	}
+
+	s.enqueueCompletedQuest(ctx, in, in.EntityType, in.Field, total)
 	return total, nil
 }
 
