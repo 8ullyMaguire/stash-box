@@ -149,6 +149,11 @@ type Querier interface {
 	// same change ten times is one peer, and counting rows would let it manufacture
 	// a quorum alone.
 	CountQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) (int64, error)
+	// The count §7.18.2's alert is computed from. Separate from ListReplicasForScene
+	// because the alert path needs one row and not the whole set: the difference is
+	// not a micro-optimisation, it is what keeps a scene with many replicas from
+	// materialising all of them to answer a yes/no question.
+	CountReplicasForScene(ctx context.Context, sceneID uuid.UUID) (int64, error)
 	// Total published reviews for an entity, unpaginated. Separate from
 	// GetReviewAverage because the paginated list is capped at 100 by the caller and
 	// a count taken from a capped list is a count of the cap.
@@ -473,6 +478,10 @@ type Querier interface {
 	DeletePerformerTattoos(ctx context.Context, performerID uuid.UUID) error
 	// Performer URLs
 	DeletePerformerURLs(ctx context.Context, performerID uuid.UUID) error
+	// A replica is GONE, and the caller needs to know it was this row so it can
+	// re-evaluate the alert. Returning the row rather than a count is what makes
+	// "the last replica of this scene disappeared" detectable at the call site.
+	DeleteReplica(ctx context.Context, arg DeleteReplicaParams) (ContentReplica, error)
 	// The author deleting their own review, or a moderator removing it outright.
 	// Returns the row so the caller can confirm WHICH review went; a DELETE that
 	// matches nothing and returns nothing is indistinguishable from success in a
@@ -704,6 +713,35 @@ type Querier interface {
 	GetEditsBySceneIds(ctx context.Context, sceneIds []uuid.UUID) ([]GetEditsBySceneIdsRow, error)
 	GetEditsByStudio(ctx context.Context, studioID uuid.UUID) ([]Edit, error)
 	GetEditsByTag(ctx context.Context, tagID uuid.UUID) ([]Edit, error)
+	// §4.1's precedence, resolved IN SQL.
+	//
+	// The per-scene override wins if present, else the instance minimum, else the
+	// documented default of 3. The COALESCE chain is the precedence rule: the most
+	// specific wins, and it is written once, here, rather than in every caller.
+	//
+	// A missing instance row is not an error and not zero. An instance with no policy
+	// row is an instance using the defaults, and §7.3's "a scene is hosted on at least
+	// three instances" is a mesh-wide floor expressed as a default. Returning 0 would
+	// exempt an unconfigured instance from every preservation alert in the mesh --
+	// which is the shape of R074's hardcoded schemaVersion: nothing is applied and
+	// nothing reports an error.
+	//
+	// The JSONB path lookup: overrides -> entity kind -> entity id -> min_replicas.
+	// The (->) operator returns NULL for a missing key rather than erroring, so a
+	// policy with overrides for other entities resolves to the default rather than to
+	// an exception.
+	// The ::int CASTS on the override term are load-bearing, and were found by the
+	// integration test rather than by inspection: the #> and -> operators return
+	// jsonb, and COALESCE requires its arguments to share a type, so
+	// COALESCE(jsonb, integer, 3) fails with
+	//
+	//   ERROR: COALESCE types jsonb and integer cannot be matched
+	//
+	// A jsonb number is not an integer to Postgres even when it reads as one. The
+	// cast also means a malformed override (a STRING where a number belongs) is a
+	// cast error rather than a silent 0, which would read as "host nothing" and
+	// exempt the scene from preservation.
+	GetEffectiveMinReplicas(ctx context.Context, arg GetEffectiveMinReplicasParams) (interface{}, error)
 	// Elo / Glicko-2 queries (SPEC §9, migration 77).
 	//
 	// elo_votes is the source of truth and is append-only; elo_ratings is a cache
@@ -791,6 +829,10 @@ type Querier interface {
 	GetMergedURLsForEdit(ctx context.Context, id uuid.UUID) ([]GetMergedURLsForEditRow, error)
 	GetMetadataChange(ctx context.Context, id uuid.UUID) (MetadataChange, error)
 	GetModAuditCount(ctx context.Context, arg GetModAuditCountParams) (int64, error)
+	GetOpenAlertForScene(ctx context.Context, sceneID uuid.UUID) (PreservationAlert, error)
+	// The override alone, or no row. Used by the precedence test to prove the two
+	// sources can disagree, which is the only way "the override wins" is observable.
+	GetOverrideMinReplicas(ctx context.Context, arg GetOverrideMinReplicasParams) (int, error)
 	// Deliberately does NOT filter revoked_at: this is the one read whose job is to
 	// answer "does this agreement exist, and is it revoked?" for an audit and for
 	// re-establishing a relationship. Every other read goes through
@@ -806,10 +848,18 @@ type Querier interface {
 	GetPerformerSearchFacets(ctx context.Context, arg GetPerformerSearchFacetsParams) (interface{}, error)
 	GetPerformerTattoos(ctx context.Context, performerID uuid.UUID) ([]GetPerformerTattoosRow, error)
 	GetPerformerURLs(ctx context.Context, performerID uuid.UUID) ([]GetPerformerURLsRow, error)
+	// The instance's OWN row, overrides NOT applied. Read by the policy editor and by
+	// the operator surface, where the point is to show what is configured rather than
+	// what is effective.
+	//
+	// Returns no row for an instance with no policy, which the service turns into the
+	// documented defaults -- never into "no policy, so exempt".
+	GetPreservationPolicy(ctx context.Context, instanceID uuid.UUID) (PreservationPolicy, error)
 	GetPrimaryEditCommentID(ctx context.Context, editID uuid.UUID) (uuid.UUID, error)
 	// Returns no row when unset. The service turns that into the documented default
 	// of 3, which is §7.18.1's own example rather than an invented constant.
 	GetQuorumRule(ctx context.Context, instanceID uuid.UUID) (QuorumRule, error)
+	GetReplica(ctx context.Context, arg GetReplicaParams) (ContentReplica, error)
 	// The mean rating for an entity, and the count behind it.
 	//
 	// count(*) is returned alongside because an average of one 5-star review and an
@@ -906,6 +956,9 @@ type Querier interface {
 	HasVotedForCandidate(ctx context.Context, arg HasVotedForCandidateParams) (bool, error)
 	InviteKeyUsed(ctx context.Context, id uuid.UUID) (*int, error)
 	IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
+	// Every alert for a scene, resolved included. The audit read: "how often does this
+	// instance drop content" is unanswerable if resolution deletes the row.
+	ListAlertHistoryForScene(ctx context.Context, sceneID uuid.UUID) ([]PreservationAlert, error)
 	// Every stance this receiver has taken, for the operator surface that makes an
 	// unauthenticated attestation chain visible rather than silent.
 	ListAttestationPolicies(ctx context.Context, receiverInstanceID uuid.UUID) ([]AttestationPolicy, error)
@@ -1013,6 +1066,9 @@ type Querier interface {
 	// only one version, which is exactly what the divergence marker exists to
 	// prevent.
 	ListMetadataChangesForEntity(ctx context.Context, arg ListMetadataChangesForEntityParams) ([]MetadataChange, error)
+	// The allocation queue, oldest first: §7.18.2 promotes an endangered scene to the
+	// TOP of every matching instance's queue, so the ordering is the requirement.
+	ListOpenAlerts(ctx context.Context) ([]PreservationAlert, error)
 	// The board's queue: open queries, newest first.
 	//
 	// Bounded by the caller and defaulted in the service. An unbounded queue is a
@@ -1025,6 +1081,9 @@ type Querier interface {
 	// change cannot be overtaken indefinitely by a flood of newer ones.
 	ListPendingMetadataChanges(ctx context.Context) ([]MetadataChange, error)
 	ListQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeConfirmation, error)
+	// "Which instances hold this scene", newest first. The preservation check reads
+	// this to count replicas, so it is the hottest query in the content plane.
+	ListReplicasForScene(ctx context.Context, sceneID uuid.UUID) ([]ContentReplica, error)
 	// "Everything the community has worked out about this performer."
 	//
 	// This is the query that turns a solved query into a CANONICAL LINK, per §5: the
@@ -1096,6 +1155,10 @@ type Querier interface {
 	// pool again -- which is what makes a re-roll able to pick different frames rather
 	// than only from whatever the last generation left behind.
 	ListUnassignedSnapshots(ctx context.Context, sceneID uuid.UUID) ([]SceneSnapshot, error)
+	// The repair queue: §7.18.2's "a failed verification triggers re-download from a
+	// healthy peer". Oldest first, so a replica that has been failing longest is
+	// repaired first rather than the one most recently discovered bad.
+	ListUnverifiedReplicas(ctx context.Context) ([]ContentReplica, error)
 	// Activity days and streaks (SPEC §12, phase 2 step 8).
 	//
 	// Both are DERIVED from trust_events rather than stored, for the same reason
@@ -1264,6 +1327,14 @@ type Querier interface {
 	// The optional narrowing to one contributor's work, keyed on who categorized
 	// the image last: the fast answer to "what has this user touched?"
 	QueryUnorganizedImages(ctx context.Context, arg QueryUnorganizedImagesParams) ([]QueryUnorganizedImagesRow, error)
+	// §7.18.2's alert. Idempotent per open alert for a scene: the partial unique index
+	// refuses a second OPEN alert, so a check that runs on a timer and finds the same
+	// endangered scene does not create a queue of duplicates.
+	//
+	// ON CONFLICT updates the count and severity rather than doing nothing: the count
+	// is the evidence an operator reads, and a second observation of a WORSE state
+	// must be recorded or the alert understates the risk.
+	RaisePreservationAlert(ctx context.Context, arg RaisePreservationAlertParams) (PreservationAlert, error)
 	ReassignPerformerAliases(ctx context.Context, arg ReassignPerformerAliasesParams) error
 	ReassignPerformerFavorites(ctx context.Context, arg ReassignPerformerFavoritesParams) error
 	ReassignStudioFavorites(ctx context.Context, arg ReassignStudioFavoritesParams) error
@@ -1295,6 +1366,26 @@ type Querier interface {
 	// silently recompute it on every replay, which is exactly the retroactive
 	// re-weighting the column exists to prevent.
 	RecordEloVote(ctx context.Context, arg RecordEloVoteParams) (EloVote, error)
+	// Content plane queries: replicas, preservation policy, alerts. Phase 4 Step 5
+	// (SPEC §7.18.2, §7.3, §4.1).
+	//
+	// §4.1's precedence rule is the one that shapes this file: a per-entity override
+	// ALWAYS beats the instance default. So the policy read is ONE query that returns
+	// the EFFECTIVE value with the override already applied -- not a "get the
+	// instance row, then look for an override" pair a caller could consult in either
+	// order. A precedence rule that depends on lookup order is a precedence rule
+	// somebody will eventually get wrong.
+	// Register that an instance hosts a scene. Upsert, because a re-hosted replica is
+	// the SAME (scene, host) row with new hashes: §7.18.2's repair re-downloads into
+	// the same slot, and a second row would make "how many replicas exist" a question
+	// with two answers.
+	//
+	// verified_ok is deliberately NOT reset to FALSE here. The last verification
+	// result belongs to the replica's CONTENT, and a new upload has not been verified
+	// -- but it also has not been found absent, and defaulting it FALSE would fire a
+	// preservation alert for every repaired replica. last_verified_at stays NULL, which
+	// is how "never verified" is expressed (see migration 100's note on the pair).
+	RecordReplica(ctx context.Context, arg RecordReplicaParams) (ContentReplica, error)
 	// ON CONFLICT DO NOTHING makes a retried or duplicated event a no-op rather
 	// than a silent double increment. The matching partial state is a real
 	// concern: an edit can be applied twice by a retried request, and without this
@@ -1303,6 +1394,10 @@ type Querier interface {
 	// Returning the row means a duplicate insert reports no rows, which the
 	// service treats as "already recorded" rather than as an error.
 	RecordTrustEvent(ctx context.Context, arg RecordTrustEventParams) (TrustEvent, error)
+	// The result of a random challenge (§7.18.2). The next challenge is DERIVED from
+	// last_verified_at by the verifier, not stored, so it cannot be predicted from the
+	// row -- which is what keeps the challenge random.
+	RecordVerification(ctx context.Context, arg RecordVerificationParams) (ContentReplica, error)
 	// Releasing a claim. Restricted to the claimer's own rows by the WHERE, so one
 	// curator cannot release another's work.
 	ReleaseAuthoredQuestItem(ctx context.Context, arg ReleaseAuthoredQuestItemParams) (AuthoredQuestItem, error)
@@ -1322,6 +1417,10 @@ type Querier interface {
 	// candidates at the same time is a real race, and last-write-wins would silently
 	// discard one person's work.
 	ResolveIdentificationQuery(ctx context.Context, arg ResolveIdentificationQueryParams) (IdentificationQuery, error)
+	// Idempotent: an already-resolved alert stays resolved at its FIRST resolution
+	// time, for the same reason RevokeAttestation is idempotent. Returning the row
+	// count lets the caller tell "resolved" from "was already resolved".
+	ResolvePreservationAlert(ctx context.Context, sceneID uuid.UUID) (int64, error)
 	// Idempotent, for the same reason peer_relationships.RevokePeerRelationship is:
 	// the first withdrawal time is the audit fact and a retry must not move it.
 	RevokeAttestation(ctx context.Context, id uuid.UUID) (ReputationAttestation, error)
@@ -1418,6 +1517,9 @@ type Querier interface {
 	// TABLE below is the single place the legal order is stated: a caller cannot
 	// apply a change and skip the record of having applied it.
 	SetMetadataChangeState(ctx context.Context, arg SetMetadataChangeStateParams) (MetadataChange, error)
+	// Upsert: a policy is a current configuration, not a history of configurations.
+	// §7.3's "operators set global defaults" is a present-tense statement.
+	SetPreservationPolicy(ctx context.Context, arg SetPreservationPolicyParams) (PreservationPolicy, error)
 	// The receiver's own quorum rule. §7.18.1 makes it explicitly "a per-instance
 	// rule ... (e.g. three trusted peers confirm)": a constant in code would be a
 	// protocol decision disguised as an implementation detail, and §7.18.1's own

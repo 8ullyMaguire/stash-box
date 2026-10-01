@@ -173,6 +173,17 @@ type ContentDenylistTag struct {
 	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
 }
 
+type ContentReplica struct {
+	ID                uuid.UUID          `db:"id" json:"id"`
+	SceneID           uuid.UUID          `db:"scene_id" json:"scene_id"`
+	HostingInstanceID uuid.UUID          `db:"hosting_instance_id" json:"hosting_instance_id"`
+	ManifestHash      string             `db:"manifest_hash" json:"manifest_hash"`
+	ContentHash       string             `db:"content_hash" json:"content_hash"`
+	LastVerifiedAt    pgtype.Timestamptz `db:"last_verified_at" json:"last_verified_at"`
+	VerifiedOk        bool               `db:"verified_ok" json:"verified_ok"`
+	CreatedAt         pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
 type Draft struct {
 	ID        uuid.UUID       `db:"id" json:"id"`
 	UserID    uuid.UUID       `db:"user_id" json:"user_id"`
@@ -518,6 +529,26 @@ type PerformerUrl struct {
 	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
 	Url         string    `db:"url" json:"url"`
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
+}
+
+type PreservationAlert struct {
+	ID           uuid.UUID          `db:"id" json:"id"`
+	SceneID      uuid.UUID          `db:"scene_id" json:"scene_id"`
+	Severity     string             `db:"severity" json:"severity"`
+	ReplicaCount int                `db:"replica_count" json:"replica_count"`
+	ResolvedAt   pgtype.Timestamptz `db:"resolved_at" json:"resolved_at"`
+	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type PreservationPolicy struct {
+	InstanceID           uuid.UUID          `db:"instance_id" json:"instance_id"`
+	MinReplicas          int                `db:"min_replicas" json:"min_replicas"`
+	MaxReplicas          *int               `db:"max_replicas" json:"max_replicas"`
+	StorageBudgetBytes   pgtype.Int8        `db:"storage_budget_bytes" json:"storage_budget_bytes"`
+	BandwidthBudgetBytes pgtype.Int8        `db:"bandwidth_budget_bytes" json:"bandwidth_budget_bytes"`
+	RetentionDays        *int               `db:"retention_days" json:"retention_days"`
+	Overrides            json.RawMessage    `db:"overrides" json:"overrides"`
+	UpdatedAt            pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 
 type QuorumRule struct {
