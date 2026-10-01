@@ -101,6 +101,8 @@ type Querier interface {
 	// one).
 	ClearDownvoteEditNotifications(ctx context.Context, id uuid.UUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
+	// How much this instance has placed, for the capacity path.
+	CountAllocationsForInstance(ctx context.Context, instanceID uuid.UUID) (int64, error)
 	// The count of items a quest holds, used to refuse authoring more than the
 	// target rather than silently truncating.
 	CountAuthoredQuestItems(ctx context.Context, questID uuid.UUID) (int64, error)
@@ -423,6 +425,11 @@ type Querier interface {
 	// Webhook queries (SPEC §7.11, phase 3 step 3).
 	CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEndpointParams) (WebhookEndpoint, error)
 	DeleteAllSceneFingerprintSubmissions(ctx context.Context, arg DeleteAllSceneFingerprintSubmissionsParams) (int64, error)
+	// Withdrawing a preference. NOT the same as setting every weight to zero: a zero
+	// weight is a statement that the signal does not matter to this user, and
+	// deleting says they no longer have an opinion. Both are legitimate, so the
+	// difference is preserved rather than collapsed.
+	DeleteAllocationPreference(ctx context.Context, arg DeleteAllocationPreferenceParams) (int64, error)
 	// Removing a stance is NOT the same as rejecting: with no policy the attestor is
 	// simply not honoured (ErrNoPolicy), which is indistinguishable in effect from
 	// rejection but is a different recorded fact. Retained because an operator should
@@ -690,6 +697,8 @@ type Querier interface {
 	// Every rollup row. Used when a threshold changes and every level must be
 	// recomputed (see RebuildLevels in internal/service/trust).
 	GetAllUserTrust(ctx context.Context) ([]UserTrust, error)
+	GetAllocation(ctx context.Context, id uuid.UUID) (StorageAllocation, error)
+	GetAllocationPreference(ctx context.Context, arg GetAllocationPreferenceParams) (AllocationPreference, error)
 	// Includes revoked and expired rows. This is the audit read: a receiver must be
 	// able to see a WITHDRAWN claim beside the live one, or a revocation is invisible
 	// to the very review that would catch a lying attestor.
@@ -956,9 +965,22 @@ type Querier interface {
 	HasVotedForCandidate(ctx context.Context, arg HasVotedForCandidateParams) (bool, error)
 	InviteKeyUsed(ctx context.Context, id uuid.UUID) (*int, error)
 	IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
+	// Whether a scene is already placed on an instance. The scheduler's idempotence
+	// check: allocating a scene that is already here would consume capacity for
+	// content this instance already has.
+	IsSceneAllocatedHere(ctx context.Context, arg IsSceneAllocatedHereParams) (bool, error)
 	// Every alert for a scene, resolved included. The audit read: "how often does this
 	// instance drop content" is unanswerable if resolution deletes the row.
 	ListAlertHistoryForScene(ctx context.Context, sceneID uuid.UUID) ([]PreservationAlert, error)
+	// Every preference signal this instance is scoring against. Read by the
+	// scheduler, not by a user-facing surface: the point is to aggregate them as
+	// inputs, and a per-user read would let one user's weights be applied alone.
+	ListAllocationPreferencesForInstance(ctx context.Context, instanceID uuid.UUID) ([]AllocationPreference, error)
+	// The tuning read: the highest-scoring placements, for "the scheduler is placing
+	// X and not Y, why". Ordered by score DESC because the ranking IS the score.
+	ListAllocationsByScore(ctx context.Context, limit int32) ([]StorageAllocation, error)
+	// The audit read: what has this instance placed, newest first.
+	ListAllocationsForInstance(ctx context.Context, instanceID uuid.UUID) ([]StorageAllocation, error)
 	// Every stance this receiver has taken, for the operator surface that makes an
 	// unauthenticated attestation chain visible rather than silent.
 	ListAttestationPolicies(ctx context.Context, receiverInstanceID uuid.UUID) ([]AttestationPolicy, error)
@@ -1352,6 +1374,20 @@ type Querier interface {
 	// and that is exactly what SetContentViewingOptIn needs to do for a user
 	// opting in before they are eligible.
 	RecomputeUserTrustTotals(ctx context.Context, userID uuid.UUID) (UserTrust, error)
+	// Storage allocation queries. Phase 4 Step 6 (SPEC §7.18.3).
+	//
+	// §7.18.3 keeps an allocation log "so operators can audit and tune what was
+	// placed and why", so these are the two reads that make tuning possible: the
+	// per-instance audit, and the score-ranked placement list.
+	// One placement, with its breakdown and the reason for it.
+	//
+	// NOT an upsert: a scene is placed once, and a second placement of the same scene
+	// on the same instance would be two rows describing one fact. The (scene,
+	// instance) pair is therefore unique below, so a retry of the scheduler's write
+	// updates the existing row rather than inflating the log -- and the score is
+	// overwritten with it, because the score is a property of the placement as
+	// recorded, not a history of what the scheduler once thought.
+	RecordAllocation(ctx context.Context, arg RecordAllocationParams) (StorageAllocation, error)
 	// No ON CONFLICT: elo_votes has no natural key beyond its own id, and a
 	// duplicate matchup is a legitimate thing for a user to do (they may change
 	// their mind about the same pair). Deduplicating identical votes would discard
@@ -1489,6 +1525,11 @@ type Querier interface {
 	SearchSiteDirectory(ctx context.Context, arg SearchSiteDirectoryParams) ([]SearchSiteDirectoryRow, error)
 	SearchStudios(ctx context.Context, arg SearchStudiosParams) ([]SearchStudiosRow, error)
 	SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error)
+	// §7.18.3: "Users may submit allocation preferences, which enter the scoring as
+	// an INPUT rather than an override." Upsert, so a user revising their weights
+	// replaces them -- accumulating rows would make a user's total influence grow
+	// with every edit, which is the override arriving through the back door.
+	SetAllocationPreference(ctx context.Context, arg SetAllocationPreferenceParams) (AllocationPreference, error)
 	// Upsert, because a policy is a stance that CHANGES rather than an event that is
 	// appended: "we used to weight instance A at 0.5 and now we reject it" is one
 	// current policy, not two. The rationale is overwritten with it, so the reason

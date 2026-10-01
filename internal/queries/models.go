@@ -111,6 +111,14 @@ func (ns NullNotificationType) Value() (driver.Value, error) {
 	return string(ns.NotificationType), nil
 }
 
+type AllocationPreference struct {
+	ID            uuid.UUID          `db:"id" json:"id"`
+	UserID        uuid.UUID          `db:"user_id" json:"user_id"`
+	InstanceID    uuid.UUID          `db:"instance_id" json:"instance_id"`
+	SignalWeights json.RawMessage    `db:"signal_weights" json:"signal_weights"`
+	UpdatedAt     pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
 type AttestationPolicy struct {
 	ID                 uuid.UUID          `db:"id" json:"id"`
 	ReceiverInstanceID uuid.UUID          `db:"receiver_instance_id" json:"receiver_instance_id"`
@@ -716,6 +724,16 @@ type StewardArbitration struct {
 	Outcome          string             `db:"outcome" json:"outcome"`
 	Rationale        string             `db:"rationale" json:"rationale"`
 	DecidedAt        pgtype.Timestamptz `db:"decided_at" json:"decided_at"`
+}
+
+type StorageAllocation struct {
+	ID             uuid.UUID          `db:"id" json:"id"`
+	InstanceID     uuid.UUID          `db:"instance_id" json:"instance_id"`
+	SceneID        uuid.UUID          `db:"scene_id" json:"scene_id"`
+	Score          float64            `db:"score" json:"score"`
+	ScoreBreakdown json.RawMessage    `db:"score_breakdown" json:"score_breakdown"`
+	Reason         string             `db:"reason" json:"reason"`
+	AllocatedAt    pgtype.Timestamptz `db:"allocated_at" json:"allocated_at"`
 }
 
 type Studio struct {
