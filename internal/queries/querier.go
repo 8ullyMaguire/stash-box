@@ -430,6 +430,9 @@ type Querier interface {
 	// deleting says they no longer have an opinion. Both are legitimate, so the
 	// difference is preserved rather than collapsed.
 	DeleteAllocationPreference(ctx context.Context, arg DeleteAllocationPreferenceParams) (int64, error)
+	// There is no FK from anonymity_settings to users (a fully anonymous user has no
+	// account), so the user-deletion path cannot rely on a cascade and calls this.
+	DeleteAnonymitySettings(ctx context.Context, userID uuid.UUID) error
 	// Removing a stance is NOT the same as rejecting: with no policy the attestor is
 	// simply not honoured (ErrNoPolicy), which is indistinguishable in effect from
 	// rejection but is a different recorded fact. Retained because an operator should
@@ -508,6 +511,7 @@ type Querier interface {
 	DeleteSceneURLs(ctx context.Context, sceneID uuid.UUID) error
 	DeleteSite(ctx context.Context, id uuid.UUID) error
 	DeleteSiteCategory(ctx context.Context, id int) error
+	DeleteStorageContribution(ctx context.Context, arg DeleteStorageContributionParams) error
 	DeleteStudio(ctx context.Context, id uuid.UUID) error
 	DeleteStudioAliases(ctx context.Context, studioID uuid.UUID) error
 	DeleteStudioFavorite(ctx context.Context, arg DeleteStudioFavoriteParams) error
@@ -699,6 +703,7 @@ type Querier interface {
 	GetAllUserTrust(ctx context.Context) ([]UserTrust, error)
 	GetAllocation(ctx context.Context, id uuid.UUID) (StorageAllocation, error)
 	GetAllocationPreference(ctx context.Context, arg GetAllocationPreferenceParams) (AllocationPreference, error)
+	GetAnonymitySettings(ctx context.Context, userID uuid.UUID) (AnonymitySetting, error)
 	// Includes revoked and expired rows. This is the audit read: a receiver must be
 	// able to see a WITHDRAWN claim beside the live one, or a revocation is invisible
 	// to the very review that would catch a lying attestor.
@@ -913,6 +918,10 @@ type Querier interface {
 	// duplicated name (only possible if the index is absent) degrades to "take the
 	// first" instead of erroring the caller.
 	GetSitesByName(ctx context.Context, upper interface{}) ([]Site, error)
+	// IS NOT DISTINCT FROM, not =, because this query answers for both cases: `=`
+	// against NULL yields NULL (not true), so a general contribution would never be
+	// found with an equality test and would silently look absent.
+	GetStorageContribution(ctx context.Context, arg GetStorageContributionParams) (StorageContribution, error)
 	GetStudioAliases(ctx context.Context, studioID uuid.UUID) ([]string, error)
 	GetStudioImages(ctx context.Context, studioID uuid.UUID) ([]uuid.UUID, error)
 	GetStudioURLs(ctx context.Context, studioID uuid.UUID) ([]StudioUrl, error)
@@ -995,6 +1004,10 @@ type Querier interface {
 	// scene's entire snapshot set.
 	ListCollageSnapshots(ctx context.Context, sceneID uuid.UUID) ([]SceneSnapshot, error)
 	ListCommunityVotes(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeVote, error)
+	// The incident question: "who is sharing content with the mesh". Anonymous users
+	// cannot be sharing -- there is no account to attach sharing to -- so they are
+	// excluded for the same reason as above.
+	ListContentSharingUsers(ctx context.Context) ([]AnonymitySetting, error)
 	ListDeniedPerformerIDs(ctx context.Context) ([]uuid.UUID, error)
 	ListDeniedStudioIDs(ctx context.Context) ([]uuid.UUID, error)
 	// The tag half of the content denylist, for the access rule that IS enforced.
@@ -1030,6 +1043,14 @@ type Querier interface {
 	// The candidate set for a broadcast. Filters `enabled` in SQL rather than in Go
 	// so the broadcast path cannot accidentally read a disabled peer.
 	ListEnabledFederationPeers(ctx context.Context) ([]FederationPeer, error)
+	// §7.18.5's "optional federation". Anonymous users are excluded: "fully anonymous
+	// (onion-routed metadata, no account)" means not discoverable by peers, and a query
+	// that listed them would be a way around the level the user chose.
+	//
+	// Ordered by user_id, NOT by name: the discovery surface must be deterministic, or
+	// two operators reading the same list see different orders and one of them is
+	// wrong.
+	ListFederatingUsers(ctx context.Context) ([]AnonymitySetting, error)
 	// Operator surface, so ordering is by name rather than by id: a list whose
 	// order changes between calls is a list nobody can scan.
 	ListFederationPeers(ctx context.Context) ([]FederationPeer, error)
@@ -1170,6 +1191,11 @@ type Querier interface {
 	// that has gone quiet are both "do not ask", but they are different facts and
 	// the operator surface shows them differently.
 	ListStaleFederationPeers(ctx context.Context, lastSeenAt pgtype.Timestamptz) ([]FederationPeer, error)
+	// "Which users are contributing capacity for this endangered scene" -- the question
+	// §7.18.2's preservation alerts raise. Descending by capacity, then by user_id, so
+	// the biggest backer is first and two equal backers are still ordered.
+	ListStorageContributionsForScene(ctx context.Context, sceneID uuid.NullUUID) ([]StorageContribution, error)
+	ListStorageContributors(ctx context.Context) ([]StorageContribution, error)
 	// The pool a collage generation samples from.
 	//
 	// Excludes snapshots already committed to a collage. On a REgeneration the old
@@ -1609,6 +1635,10 @@ type Querier interface {
 	// differently on a re-read. The snapshot makes the tally stable and auditable;
 	// a dispute reopened after a policy change is re-voted, not re-scored.
 	TallyCommunityVotes(ctx context.Context, metadataChangeID uuid.UUID) (TallyCommunityVotesRow, error)
+	// The reputation input from §7.18.5. COALESCE to 0 rather than counting NULL: a
+	// user who has contributed nothing has contributed 0 bytes, and a NULL here would
+	// turn every reputation computation into a null check.
+	TotalStorageContributed(ctx context.Context) (int64, error)
 	// Records a successful contact. Separate from UpdateFederationPeer so a
 	// successful fetch cannot be confused with an operator edit, and so the
 	// updated_at churn of an edit does not look like liveness.
@@ -1686,6 +1716,18 @@ type Querier interface {
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) error
 	UpdateUserInviteTokenCount(ctx context.Context, arg UpdateUserInviteTokenCountParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	// Queries for personal nodes and anonymity levels (Phase 4 Step 8, SPEC §7.18.5).
+	// §7.18.5: "Users choose an anonymity level". An upsert because a user changes
+	// their level, and the row is a current setting rather than a history -- the
+	// moments are kept in level_changed_at and sharing_opted_in_at, which is enough to
+	// answer "when did they opt in" without keeping every intermediate level.
+	//
+	// content_sharing is a PARAMETER and not a column default: the default FALSE lives
+	// in the schema (so a row written by any writer is safe by default), and this
+	// query never supplies it unless the caller asked for sharing explicitly. A query
+	// that COALESCE'd it to FALSE would silently refuse an opt-in instead of
+	// recording one.
+	UpsertAnonymitySettings(ctx context.Context, arg UpsertAnonymitySettingsParams) (AnonymitySetting, error)
 	// Creates the row on first use, which is what makes a performer created AFTER
 	// the migration work without a separate backfill: the seeding INSERT covers
 	// performers that predate it, and this covers everyone after.
@@ -1711,7 +1753,28 @@ type Querier interface {
 	// updated_at moves on every write including a no-op one, so "when was this last
 	// touched" answers the question an operator actually asks.
 	UpsertSiteDetails(ctx context.Context, arg UpsertSiteDetailsParams) (SiteDetail, error)
+	// §7.18.5: "may contribute storage to the mesh for reputation".
+	//
+	// An upsert on (user_id, scene_id), which is why those two partial UNIQUE indexes
+	// exist. This is the GENERAL case (scene_id IS NULL), the other being the tied one
+	// below.
+	//
+	// $4 is a nullable uuid and is inserted as-is. The earlier version of this query
+	// wrote NULLIF($4, '00000000-...')::uuid to let a Go caller pass the zero uuid for
+	// "no scene", and sqlc generated the parameter as `Column4 interface{}` -- an
+	// untyped parameter that every caller then had to get right at runtime. Letting the
+	// caller pass a real NULL is both honest and typed.
+	//
+	// This upsert works BECAUSE the target index is NULLS NOT DISTINCT (see migration
+	// 102 for the measurement). Without it the ON CONFLICT below cannot match a NULL
+	// key, the DO UPDATE never runs, and every revision inserts another row.
+	UpsertStorageContribution(ctx context.Context, arg UpsertStorageContributionParams) (StorageContribution, error)
 	UpsertTasteVector(ctx context.Context, arg UpsertTasteVectorParams) (TasteVector, error)
+	// The scene-tied counterpart. A separate query rather than a UNION because
+	// Postgres cannot infer a partial index's predicate: ON CONFLICT needs the exact
+	// WHERE clause of the index it targets, and the two indexes differ only in that
+	// clause.
+	UpsertTiedStorageContribution(ctx context.Context, arg UpsertTiedStorageContributionParams) (StorageContribution, error)
 	// One vote. The composite primary key on the vote table is the rule: a second
 	// vote is a constraint violation rather than a silently doubled tally.
 	VoteForIdentificationCandidate(ctx context.Context, arg VoteForIdentificationCandidateParams) error

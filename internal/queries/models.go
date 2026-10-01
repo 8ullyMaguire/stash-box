@@ -119,6 +119,17 @@ type AllocationPreference struct {
 	UpdatedAt     pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 
+type AnonymitySetting struct {
+	UserID               uuid.UUID  `db:"user_id" json:"user_id"`
+	AnonymityLevel       string     `db:"anonymity_level" json:"anonymity_level"`
+	ContentSharing       bool       `db:"content_sharing" json:"content_sharing"`
+	PublishReputationKey bool       `db:"publish_reputation_key" json:"publish_reputation_key"`
+	LevelChangedAt       time.Time  `db:"level_changed_at" json:"level_changed_at"`
+	SharingOptedInAt     *time.Time `db:"sharing_opted_in_at" json:"sharing_opted_in_at"`
+	CreatedAt            time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt            time.Time  `db:"updated_at" json:"updated_at"`
+}
+
 type AttestationPolicy struct {
 	ID                 uuid.UUID          `db:"id" json:"id"`
 	ReceiverInstanceID uuid.UUID          `db:"receiver_instance_id" json:"receiver_instance_id"`
@@ -734,6 +745,15 @@ type StorageAllocation struct {
 	ScoreBreakdown json.RawMessage    `db:"score_breakdown" json:"score_breakdown"`
 	Reason         string             `db:"reason" json:"reason"`
 	AllocatedAt    pgtype.Timestamptz `db:"allocated_at" json:"allocated_at"`
+}
+
+type StorageContribution struct {
+	ID           uuid.UUID     `db:"id" json:"id"`
+	UserID       uuid.UUID     `db:"user_id" json:"user_id"`
+	BytesOffered int64         `db:"bytes_offered" json:"bytes_offered"`
+	SceneID      uuid.NullUUID `db:"scene_id" json:"scene_id"`
+	CreatedAt    time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time     `db:"updated_at" json:"updated_at"`
 }
 
 type Studio struct {
