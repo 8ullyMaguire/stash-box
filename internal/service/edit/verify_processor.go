@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/gofrs/uuid"
 
@@ -223,6 +224,10 @@ func (m *VerifyEditProcessor) CreateVerifyJoin(input models.VerifyEditInput) err
 	// table name cannot be a bind parameter and a CASE-based INSERT needs the target
 	// type passed separately -- which is the disagreement this exists to prevent.
 	//
+	// The four guards compare against the EDIT's own uppercase target_type -- that is
+	// the edits column, whose vocabulary is TargetTypeEnum. The assertion table's
+	// lowercase spelling is a different column and is not involved here.
+	//
 	// Every query is `SELECT ... FROM edits WHERE id = $1 AND target_type = '...'`, so
 	// a caller that passed a mismatched pair writes NO row at all rather than a wrong
 	// one. A silent no-op is caught by apply() failing to find a target, which names
@@ -267,10 +272,23 @@ func validateVerifyEditInput(input models.VerifyEditInput) error {
 	if !models.IsValidVerifyReasonCode(input.ReasonCode) {
 		return fmt.Errorf("%w: %q", ErrVerifyEditUnknownReasonCode, input.ReasonCode)
 	}
-	if err := validateVerifyFieldIsScored(input.EntityType, input.Field); err != nil {
-		return err
+	// Normalise ONCE, here, from the input's vocabulary to the edit's.
+	//
+	// The input carries "performer" (lowercase) because that is the scorer's spelling;
+	// the edit's target type is "PERFORMER" because that is TargetTypeEnum's. So the
+	// field check is made against the target type the edit WILL carry, which is both
+	// the value stored and the vocabulary completionEntityType speaks.
+	//
+	// Validating the raw input value instead failed every valid request with
+	// `"performer" is not a completable entity type` -- a message that sends a reader
+	// looking for a missing registration rather than for a case mismatch, and that
+	// names the one word in the request which was correct.
+	targetType := targetTypeForVerifyEntityType(input.EntityType)
+	if targetType == models.TargetTypeEnum("") {
+		return fmt.Errorf("%w: %q is not a completable entity type",
+			ErrVerifyEditFieldNotScored, input.EntityType)
 	}
-	return nil
+	return validateVerifyFieldIsScored(targetType.String(), input.Field)
 }
 
 // Edit records the assertion's intent on a DRAFT edit.
@@ -318,8 +336,18 @@ func (m *VerifyEditProcessor) apply() error {
 		return err
 	}
 
+	// The payload and the target type are compared CASE-INSENSITIVELY, because they are
+	// the same word in two vocabularies: the input carries "performer" (the scorer's
+	// spelling) and TargetTypeEnum carries "PERFORMER". Comparing them exactly refused
+	// every valid edit, and the failure only surfaced as a modbot comment saying
+	// `payload says "performer" but the edit targets "PERFORMER"` -- which reads like a
+	// data-integrity alarm and is in fact a spelling difference.
+	//
+	// Case-insensitive equality is the right check here rather than normalising one
+	// side at write time, because an edit is durable: a row written before a spelling
+	// change must still apply, and EqualFold says so without a migration.
 	entityType := m.edit.TargetType
-	if data.EntityType != "" && data.EntityType != entityType {
+	if data.EntityType != "" && !strings.EqualFold(data.EntityType, entityType) {
 		return fmt.Errorf("%w: payload says %q but the edit targets %q",
 			ErrVerifyEditFieldNotScored, data.EntityType, entityType)
 	}
@@ -353,14 +381,28 @@ func (m *VerifyEditProcessor) apply() error {
 		sourceID = &parsed
 	}
 
+	// The stored entity_type is LOWERCASE, and that is the house convention rather than
+	// a preference: 77_add_elo_ratings seeds `'performer'` and elo's writers pass
+	// string(e.Type) unlowercased because that enum is already lowercase.
+	//
+	// Storing the edit's own "PERFORMER" here failed with
+	//
+	//	violates check constraint "field_verification_state_entity_type_known"
+	//
+	// which is the schema doing its job: a polymorphic column that spells its keys two
+	// ways is a column where COUNT(DISTINCT user_id) and an equality check disagree
+	// about whether two rows are the same entity. So the edit's uppercase spelling is
+	// the thing that changes, not the constraint.
+	storedType := strings.ToLower(entityType)
+
 	_, err = m.queries.CreateFieldVerification(m.context, queries.CreateFieldVerificationParams{
 		ID:         id,
-		EntityType: entityType,
+		EntityType: storedType,
 		EntityID:   entityID,
 		// The stored path is composed HERE, and this is the only place that knows both
 		// spellings: the edit payload carries a bare field name, the column carries
 		// "<entity_type>.<field>".
-		Field:      entityType + "." + data.Field,
+		Field:      storedType + "." + data.Field,
 		ReasonCode: data.ReasonCode,
 		// The edit's AUTHOR, never the current user. See the file comment.
 		AssertedBy: author,
