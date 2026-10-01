@@ -57,6 +57,7 @@ node_modules
 stashdb
 /stash-box
 /sdbimport
+/backup
 dist
 
 stash-box-config.yml
