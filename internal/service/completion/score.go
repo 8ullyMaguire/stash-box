@@ -252,7 +252,22 @@ type Result struct {
 	Score int
 	// Missing is the named fields that are absent, in the order of the weight
 	// list, so the most valuable gap is first in a quest's wording.
+	//
+	// After a verified-unknown overlay (SPEC §7.24.1) this list EXCLUDES fields
+	// whose absence has been confirmed and is unknowable. A suppressed field is
+	// still unknown — it is just no longer a gap the instance should be
+	// measuring itself against — which is why it is dropped from here rather
+	// than being reported as present.
 	Missing []Field
+
+	// Unsuppressed is the subset of Missing that is still actionable: absent, not
+	// asserted-unknown, or asserted-unknown for a reason that does not suppress.
+	//
+	// Empty for a score with no assertions, in which case it equals Missing. It is
+	// nil rather than empty-slice only before the overlay runs, so a caller can
+	// tell "not overlaid" from "overlaid and nothing suppressed"; every caller in
+	// this package goes through ResultFromScore, so in practice it is always set.
+	Unsuppressed []Field
 	// Total is the weight of every scored field, and Earned is the weight of the
 	// present ones. Exposed because a caller explaining a score ("30 of 100")
 	// needs them, and recomputing the denominator from the field list would be a
@@ -277,7 +292,7 @@ func Score(entityType EntityType, present map[Field]bool) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %q", ErrUnknownEntityType, entityType)
 	}
 
-	score := Result{EntityType: entityType, Missing: []Field{}}
+	score := Result{EntityType: entityType, Missing: []Field{}, Unsuppressed: []Field{}}
 	for _, fw := range spec {
 		if fw.Weight == 0 {
 			// Always-expected field (the name). Not counted either way, so an
@@ -292,6 +307,10 @@ func Score(entityType EntityType, present map[Field]bool) (Result, error) {
 		}
 		score.Missing = append(score.Missing, fw.Field)
 	}
+	// Every absent field is actionable when nothing has been asserted about it.
+	// Set here rather than only in ResultFromScore so the two-list invariant holds
+	// for an un-overlaid score too, and a caller cannot forget which case it is in.
+	score.Unsuppressed = append(score.Unsuppressed, score.Missing...)
 
 	score.Score = percent(score.Earned, score.Total)
 	return score, nil
