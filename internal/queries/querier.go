@@ -92,6 +92,12 @@ type Querier interface {
 	// claimed by the SAME curator returns the row, so claiming twice is idempotent --
 	// a retried request must not tell a curator they lost a race they won.
 	ClaimAuthoredQuestItem(ctx context.Context, arg ClaimAuthoredQuestItemParams) (AuthoredQuestItem, error)
+	//
+	// The `status = 'open'` predicate is what makes this an atomic claim rather than a
+	// read-then-write. Two curators clicking the same finding at once produce one row updated
+	// and one ErrNoRows, rather than two claims and a queue item nobody owns. No ORDER BY and
+	// no LIMIT: the status filter IS the guard.
+	ClaimLintQuest(ctx context.Context, arg ClaimLintQuestParams) (LintQuest, error)
 	// Only clear once NO reject votes remain on the edit.
 	//
 	// A DOWNVOTE_OWN_EDIT notification is per (author, edit), not per vote, so it
@@ -142,6 +148,11 @@ type Querier interface {
 	// deleted does not count: the vote is evidence about a question that no longer
 	// exists.
 	CountIdentificationVotesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	//
+	// Used by the nightly pass's own reporting, and by the test that proves a dismissed
+	// finding is not re-queued. COUNT(*) rather than COUNT(id) because id is NOT NULL and the
+	// difference would only show up if the column were ever relaxed.
+	CountLintFindingsForPair(ctx context.Context, arg CountLintFindingsForPairParams) (int64, error)
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error)
 	// How many DISTINCT trusted peers have confirmed a pending change.
@@ -587,6 +598,56 @@ type Querier interface {
 	DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEndpointParams) (WebhookEndpoint, error)
 	DestroyExpiredInvites(ctx context.Context) error
 	DestroyExpiredNotifications(ctx context.Context) error
+	// Lint detectors (SPEC §7.24.4): named queries emitting quest candidates.
+	//
+	// Each query returns the same five columns, because the detector registry in
+	// internal/service/lint scans one row shape regardless of which detector ran:
+	//
+	//   id, entity_type, entity_id, collides_with, detail
+	//
+	// Returning the PAIR is what makes a collision symmetric. A detector that returned only
+	// one side would make the other performer invisible to the query that dismisses the
+	// finding, and "A collides into B" is not a relationship these entities have.
+	//
+	// ALIAS COLLISIONS, and the normalisation is the entire subtlety.
+	//
+	// performer_aliases' uniqueness is (performer_id, alias) and it is CASE SENSITIVE: no
+	// citext, no LOWER() index, migration 01 is plain varchar. Meanwhile the search path
+	// normalises with strings.ToLower (internal/service/performer/service.go:401). So
+	// 'Jane Doe' and 'jane doe' are different ROWS and the same STRING to anyone looking a
+	// performer up.
+	//
+	// A detector comparing bytes would therefore report no collision on precisely the pairs
+	// that matter most -- two people the archive cannot tell apart in search, differing only
+	// in capitalisation. Hence lower() on both sides of the join.
+	//
+	// b.performer_id <> a.performer_id is what excludes the SELF-collision: one performer can
+	// hold both capitalisations of their own name, and that is a data-quality nit worth a
+	// cleanup, not a "possible duplicate of yourself" quest. lint_quests_no_self_collision
+	// refuses it at the schema too, but a detector that emitted it would put a nonsense
+	// finding in a curator's queue first and be refused second.
+	//
+	// The redundant-looking `lower(a.alias) <> lower(b.alias) IS NOT TRUE` is the
+	// self-EXCLUSION at the alias level, and it is not redundant: a.performer_id <>
+	// b.performer_id already removes different performers sharing one spelling, and this
+	// removes a performer paired against ITSELF when both capitalisations exist. Kept as an
+	// explicit predicate rather than relying on the CHECK so the reason is visible where the
+	// join is written.
+	//
+	// The trigram index on performer_aliases (22_performer_search_indexes) serves the join
+	// through lower(a.alias) only if the planner can use it; on a large archive a nightly
+	// full scan is expected, which is why a detector is opt-in rather than a per-request
+	// query.
+	DetectAliasCollisions(ctx context.Context) ([]DetectAliasCollisionsRow, error)
+	//
+	// Dismissal, not resolution, and NOT a delete. A dismissed collision is a curator's
+	// judgement that two similarly-named performers are two people, and it has to outlive the
+	// data it was made about -- the performers may be renamed tomorrow and the judgement
+	// would still be the reason they were not merged.
+	//
+	// The `status <> 'dismissed'` predicate makes a second dismissal a no-op rather than a
+	// silent rewrite of who dismissed it, so the first curator's call is the one on record.
+	DismissLintQuest(ctx context.Context, arg DismissLintQuestParams) (LintQuest, error)
 	// The pg-spgist_hamming custom-scan hook turns this UNNEST + <@ into a single
 	// batch BK-tree traversal when ≤64 hashes are supplied; caller must chunk.
 	// The scene_id join is intentionally NOT here: the planner overestimates the
@@ -644,12 +705,23 @@ type Querier interface {
 	FindImagesBySceneID(ctx context.Context, id uuid.UUID) ([]Image, error)
 	FindImagesByStudioID(ctx context.Context, id uuid.UUID) ([]Image, error)
 	FindInviteKey(ctx context.Context, id uuid.UUID) (InviteKey, error)
+	//
+	// "What has the archive flagged about THIS performer?" -- the per-entity view a curator
+	// opens after being handed a finding. Both sides of the pair, because the curator is
+	// looking at one performer and needs to see the collisions naming them as either side.
+	FindLintQuestsForEntity(ctx context.Context, arg FindLintQuestsForEntityParams) ([]LintQuest, error)
 	// Find merge target IDs for performers (for merges where these are sources)
 	FindMergeIDsByPerformerIds(ctx context.Context, performerIds []uuid.UUID) ([]FindMergeIDsByPerformerIdsRow, error)
 	// Find merge source IDs for performers (for merges where these are targets)
 	FindMergeIDsBySourcePerformerIds(ctx context.Context, performerIds []uuid.UUID) ([]FindMergeIDsBySourcePerformerIdsRow, error)
 	// Notification queries
 	FindNotificationsByUser(ctx context.Context, arg FindNotificationsByUserParams) ([]Notification, error)
+	//
+	// The queue read, oldest first so the queue is worked in the order it was found.
+	// Deliberately NOT filtering on claimed_by here: a claimed item is still open work that
+	// somebody is on, and a board that hid it would show a shorter queue than exists. The
+	// client distinguishes the two, as authored_quest_items' reconciliation does.
+	FindOpenLintQuests(ctx context.Context) ([]LintQuest, error)
 	FindPendingPerformerCreation(ctx context.Context, arg FindPendingPerformerCreationParams) ([]Edit, error)
 	FindPendingSceneCreation(ctx context.Context, arg FindPendingSceneCreationParams) ([]Edit, error)
 	FindPerformer(ctx context.Context, id uuid.UUID) (Performer, error)
@@ -851,6 +923,7 @@ type Querier interface {
 	// once as new evidence appears, and the LATEST is what stands: taking the first
 	// would freeze a decision that a steward has since revised.
 	GetLatestStewardArbitration(ctx context.Context, metadataChangeID uuid.UUID) (StewardArbitration, error)
+	GetLintQuest(ctx context.Context, id uuid.UUID) (LintQuest, error)
 	// "What does the mesh believe about this user", and the only read a receiver's
 	// honouring decision is made against.
 	//
@@ -1430,6 +1503,16 @@ type Querier interface {
 	// The optional narrowing to one contributor's work, keyed on who categorized
 	// the image last: the fast answer to "what has this user touched?"
 	QueryUnorganizedImages(ctx context.Context, arg QueryUnorganizedImagesParams) ([]QueryUnorganizedImagesRow, error)
+	//
+	// The dedup is ON CONFLICT DO NOTHING rather than DO UPDATE, and the reason is a
+	// behaviour, not a style preference: a DISMISSED finding must stay dismissed. An upsert
+	// would resurrect it into a curator's queue on the next nightly run, which is exactly the
+	// defect that having no dismissal at all would have. A curator who said "these are two
+	// people" has answered the question, and the nightly pass must not ask again.
+	//
+	// The conflict target is the unique index, so the exclusion is decided by the DATABASE
+	// rather than by a read-then-write race between two concurrent runs.
+	QueueLintFinding(ctx context.Context, arg QueueLintFindingParams) error
 	// §7.18.2's alert. Idempotent per open alert for a scene: the partial unique index
 	// refuses a second OPEN alert, so a check that runs on a timer and finds the same
 	// endangered scene does not create a queue of duplicates.

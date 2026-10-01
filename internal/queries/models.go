@@ -435,6 +435,18 @@ type InviteKey struct {
 	ExpireTime  *time.Time `db:"expire_time" json:"expire_time"`
 }
 
+type LintQuest struct {
+	ID           uuid.UUID          `db:"id" json:"id"`
+	Detector     string             `db:"detector" json:"detector"`
+	EntityType   string             `db:"entity_type" json:"entity_type"`
+	EntityID     uuid.UUID          `db:"entity_id" json:"entity_id"`
+	CollidesWith uuid.UUID          `db:"collides_with" json:"collides_with"`
+	Detail       *string            `db:"detail" json:"detail"`
+	Status       string             `db:"status" json:"status"`
+	ClaimedBy    uuid.NullUUID      `db:"claimed_by" json:"claimed_by"`
+	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
 type MetadataChange struct {
 	ID                uuid.UUID          `db:"id" json:"id"`
 	OriginInstanceID  uuid.UUID          `db:"origin_instance_id" json:"origin_instance_id"`
