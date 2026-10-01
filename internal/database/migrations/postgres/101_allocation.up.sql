@@ -26,10 +26,26 @@ CREATE TABLE "storage_allocations" (
     -- total to an integer would make two placements with genuinely different
     -- breakdowns compare equal -- which is the untunable case §7.18.3's log
     -- exists to prevent.
+    -- NaN is the value this has to exclude, and Postgres's own semantics are
+    -- what make that non-obvious. MEASURED on this server, not assumed:
+    --
+    --   SELECT ('NaN'::float8 = 'NaN'::float8);        -- true
+    --   SELECT ('NaN'::float8 > 'Infinity'::float8);   -- true
+    --
+    -- So the obvious `"score" = "score"` self-comparison ACCEPTS NaN (Postgres
+    -- orders NaN equal to itself and above every other float, following IEEE
+    -- 754's compareNaNs), and a `<> 'Infinity'` bound accepts it too. A CHECK
+    -- written either way admits the one value that cannot be ranked: a NaN score
+    -- compares false against everything in Go, so the allocation ordering would
+    -- silently stop being a total order with no error reported anywhere.
+    --
+    -- The working test is the RANGE: NaN is above +Infinity, so an upper bound of
+    -- 'Infinity'::float8 excludes it, and a finite score is necessarily below
+    -- that. isfinite() is not available for double precision in Postgres (it
+    -- exists for numeric and for dates), so the bound is the idiom.
     "score" DOUBLE PRECISION NOT NULL
         CONSTRAINT "storage_allocations_score_finite"
-            CHECK ("score" = "score" AND "score" <> 'Infinity'::float8
-                                   AND "score" <> '-Infinity'::float8),
+            CHECK ("score" < 'Infinity'::float8 AND "score" > '-Infinity'::float8),
 
     -- The components, keyed by name: instance_taste, vanguard, high_trust,
     -- general_user, peer_demand, preservation_urgency, completion. An OBJECT,

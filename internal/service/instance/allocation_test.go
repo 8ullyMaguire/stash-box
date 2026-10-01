@@ -70,48 +70,121 @@ func TestVanguardSignalsOutweighGeneralUserSignals(t *testing.T) {
 // EnjoyableContent, and it is one of the two tests the plan's definition of done
 // names as encoding a DECISION rather than a mechanic.
 func TestTheAllocationPrefersMoreCompleteMetadataAmongEquallyEnjoyableContent(t *testing.T) {
-	// Identical enjoyment, different completeness.
-	moreComplete := sigs(map[Signal]float64{
-		SignalVanguard:   1.0,
-		SignalCompletion: 0.9,
-	})
-	lessComplete := sigs(map[Signal]float64{
-		SignalVanguard:   1.0,
-		SignalCompletion: 0.1,
+	// §7.18.3:
+	//
+	//	"and curation completion score -- MORE COMPLETE METADATA IS PREFERRED,
+	//	 because an archived scene nobody can search for has been preserved in
+	//	 the least useful sense."
+	//
+	// Among EQUALLY ENJOYABLE content, the better-curated one is placed. This is
+	// the plan's TestTheAllocationPrefersMoreCompleteMetadataAmongEqually-
+	// EnjoyableContent, and one of the two the definition of done names as
+	// encoding a DECISION rather than a mechanic.
+	//
+	// THE FIXTURES ARE EQUAL-SCORE ON PURPOSE, and getting that wrong is how the
+	// first version of this test passed for the wrong reason: it used Vanguard 1.0
+	// for both sides and varied completion 0.9 vs 0.1, which with completion
+	// weighted 0.5 is a score difference of 0.40 -- far outside the tieband. The
+	// SCORE decided, the tiebreak never ran, and deleting the tiebreak outright was
+	// a surviving mutation. A test that passes with the mechanism removed is not
+	// testing the mechanism.
+	//
+	// Every fixture below is arranged so the id order and the completion order
+	// DISAGREE: the better-curated scene carries the alphabetically LATER id, so an
+	// ordering that fell back to scene id would pick the wrong one.
+
+	t.Run("equal score, different completion: completion decides", func(t *testing.T) {
+		// Both total 1.0: 0.5*1.0 + 1.0*0.5, and 1.0*1.0 + 0.0*0.5.
+		moreComplete := sigs(map[Signal]float64{
+			SignalVanguard:   0.5,
+			SignalCompletion: 1.0,
+		})
+		lessComplete := sigs(map[Signal]float64{
+			SignalVanguard:   1.0,
+			SignalCompletion: 0.0,
+		})
+		require.Equal(t,
+			ScoreAllocation(moreComplete, nil).Score,
+			ScoreAllocation(lessComplete, nil).Score,
+			"precondition: these two are EXACTLY tied on score, so only the "+
+				"completion tiebreak can separate them")
+
+		ranked := RankAllocations([]AllocationInput{
+			{SceneID: "aaa-less-complete", Signals: lessComplete.Signals},
+			{SceneID: "zzz-more-complete", Signals: moreComplete.Signals},
+		}, nil)
+
+		require.Len(t, ranked, 2)
+		assert.Equal(t, "zzz-more-complete", ranked[0].SceneID,
+			"among equally enjoyable content the better-curated scene is placed "+
+				"first: an archived scene nobody can search for has been preserved "+
+				"in the least useful sense (7.18.3)")
 	})
 
-	ranked := RankAllocations([]AllocationInput{
-		{SceneID: "less", Signals: lessComplete.Signals},
-		{SceneID: "more", Signals: moreComplete.Signals},
-	}, nil)
+	t.Run("a score gap inside the tieband still yields to completion", func(t *testing.T) {
+		// The less complete candidate scores HIGHER -- 1.00 vs 0.85 -- by 0.15,
+		// inside the band. This is the fixture the tiebreak exists for: the exact
+		// tie of the first subtest is measure-zero in practice, because scores are
+		// floats computed from seven signals. If only the exact-tie case is
+		// covered, the tiebreak is a guard that only guards nothing.
+		moreComplete := sigs(map[Signal]float64{
+			SignalVanguard:   0.35,
+			SignalCompletion: 1.0,
+		})
+		lessComplete := sigs(map[Signal]float64{
+			SignalVanguard:   1.0,
+			SignalCompletion: 0.0,
+		})
+		require.Greater(t,
+			ScoreAllocation(lessComplete, nil).Score,
+			ScoreAllocation(moreComplete, nil).Score,
+			"precondition: the LESS complete candidate outscores the more complete "+
+				"one here, so the tiebreak is the only thing that can overturn it")
+		require.Less(t,
+			ScoreAllocation(lessComplete, nil).Score-ScoreAllocation(moreComplete, nil).Score,
+			completionTieband,
+			"precondition: and the gap is inside the tieband")
 
-	require.Len(t, ranked, 2)
-	assert.Equal(t, "more", ranked[0].SceneID,
-		"among equally enjoyable content the better-curated scene is placed first: "+
-			"an archived scene nobody can search for has been preserved in the least "+
-			"useful sense (7.18.3)")
+		ranked := RankAllocations([]AllocationInput{
+			{SceneID: "aaa-less-complete", Signals: lessComplete.Signals},
+			{SceneID: "zzz-more-complete", Signals: moreComplete.Signals},
+		}, nil)
+		require.Len(t, ranked, 2)
+		assert.Equal(t, "zzz-more-complete", ranked[0].SceneID,
+			"a score gap smaller than the tieband is not a preference; the better-"+
+				"curated scene still leads")
+	})
 
-	// The inversion is a TIEBREAK, not a second score. A meaningfully more
-	// enjoyable scene still wins even if it is less complete -- otherwise the
-	// sentence would read "prefer curation outright", and 7.18.3's "among equally
-	// enjoyable" is doing real work.
-	moreEnjoyable := sigs(map[Signal]float64{
-		SignalVanguard:   1.0,
-		SignalCompletion: 0.0,
+	t.Run("a score gap outside the tieband decides", func(t *testing.T) {
+		// The inversion is a tiebreak, not a second score: a CLEARLY more enjoyable
+		// scene still wins. Otherwise §7.18.3 would read "prefer curation
+		// outright", and its "among equally enjoyable" would be doing no work.
+		moreEnjoyable := sigs(map[Signal]float64{
+			SignalVanguard:   1.0,
+			SignalCompletion: 0.0,
+		})
+		lessEnjoyable := sigs(map[Signal]float64{
+			SignalVanguard:   0.25,
+			SignalCompletion: 1.0,
+		})
+		// 1.00 vs 0.75: a 0.25 gap, OUTSIDE the band. Wider than subtest 2's,
+		// deliberately: the same pair of signals at different magnitudes decides
+		// opposite ways, which is what makes the band a boundary rather than a
+		// preference.
+		require.Greater(t,
+			ScoreAllocation(moreEnjoyable, nil).Score,
+			ScoreAllocation(lessEnjoyable, nil).Score,
+			"precondition: the gap here is outside the tieband")
+
+		ranked := RankAllocations([]AllocationInput{
+			{SceneID: "aaa-complete-but-unenjoyable", Signals: lessEnjoyable.Signals},
+			{SceneID: "zzz-enjoyable-but-incomplete", Signals: moreEnjoyable.Signals},
+		}, nil)
+		require.Len(t, ranked, 2)
+		assert.Equal(t, "zzz-enjoyable-but-incomplete", ranked[0].SceneID,
+			"a clearly more enjoyable scene still wins: 7.18.3 says 'among equally "+
+				"enjoyable', not 'prefer curation over enjoyment'")
 	})
-	lessEnjoyable := sigs(map[Signal]float64{
-		SignalVanguard:   0.4,
-		SignalCompletion: 1.0,
-	})
-	ranked2 := RankAllocations([]AllocationInput{
-		{SceneID: "complete-but-unenjoyable", Signals: lessEnjoyable.Signals},
-		{SceneID: "enjoyable-but-incomplete", Signals: moreEnjoyable.Signals},
-	}, nil)
-	require.Len(t, ranked2, 2)
-	assert.Equal(t, "enjoyable-but-incomplete", ranked2[0].SceneID,
-		"the inversion applies among EQUAL enjoyment: a clearly more enjoyable "+
-			"scene still wins, because 7.18.3 says 'among equally enjoyable', not "+
-			"'prefer curation'")
 }
 
 // §7.18.3: user preferences "enter the scoring as an INPUT RATHER THAN AN

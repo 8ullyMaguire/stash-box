@@ -178,10 +178,28 @@ func ScoreAllocation(in AllocationInput, weights map[Signal]float64) Scored {
 // sentence says: among content that is EQUALLY enjoyable, the more completely
 // curated one is placed.
 //
-// The band is small and named. It is a tiebreak, not a second score: a scene
-// that is meaningfully more enjoyable still wins, because §7.18.3's inversion is
-// about equal enjoyment, not about preferring curation over enjoyment outright.
-const completionTieband = 0.01
+// The band is a POLICY NUMBER, and its size is forced by arithmetic rather than
+// chosen by taste.
+//
+// For the tiebreak ever to fire, the LESS complete candidate has to outscore the
+// more complete one -- so completion's weight must be smaller than the enjoyment
+// deficit the band is willing to forgive. With completion weighted 0.5, the most
+// completion can contribute is 0.5, so a band below 0.5 means the more complete
+// candidate almost always outscores the less complete one on the SCORE and the
+// tiebreak is unreachable. It was 0.01, which made it dead code: three mutations
+// (removing the tiebreak, inverting it, zeroing the band) all SURVIVED, because
+// no fixture could reach it.
+//
+// 0.20 on a scale where a strong candidate reaches ~1.5 is about 13%: a scene up
+// to 0.2 better enjoyed will lose to a better-curated one. That is the size the
+// rule actually needs to be for §7.18.3 to be a rule rather than a rounding
+// error, and it is named so an operator can move it rather than rediscover the
+// constraint.
+//
+// It stays a TIEBREAK, not a second score: past 0.20 the score decides, because
+// §7.18.3's inversion is about EQUAL enjoyment, not about preferring curation
+// over enjoyment outright.
+const completionTieband = 0.20
 
 // RankAllocations scores and orders candidates.
 func RankAllocations(inputs []AllocationInput, weights map[Signal]float64) []Scored {

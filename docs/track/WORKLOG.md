@@ -5805,3 +5805,75 @@ failed with `open /dev/null: permission denied`, and zsh's startup hook failed).
 udev restored the proper character device (`crw-rw-rw- 1,3`) about a minute later,
 with no intervention. Recorded because the symptom is indistinguishable from a
 broken build and the cause is nowhere near the code.
+
+---
+
+## Session 45 — Phase 4 Steps 3, 4, 5, and 6 (partial)
+
+Four steps of `feature-phase-4-federation-mesh`, each landing as its own commit
+with a mutation sweep behind it. Migrations 98 (attestations), 99 (changes),
+100 (replicas), 101 (allocations).
+
+**Commits:** `c9b2d1ea` Step 3, `ae2b70b3` Step 4, `e80a4c12` Step 5,
+`9e08d4dc` Step 6 part 1.
+
+### The pattern that repeated four times
+
+Every step's first mutation sweep returned survivors, and in every case the
+survivor was a **test weaker than intended**, not a working guard. Four shapes,
+all now in the skill:
+
+1. A count(DISTINCT) vs count(*) query is unobservable once a UNIQUE constraint
+   forbids duplicates → assert on the generated SQL.
+2. A query guard shadowed by a schema CHECK → assert the guard at source level.
+3. A total-order tiebreak survives if the fixture never makes the tiebreak field
+   REPEAT → the fixture must contain the collision.
+4. Each ladder rung tested with the lower rungs' inputs ABSENT is satisfied by a
+   REORDERED ladder → supply a decisive later input alongside a decisive earlier
+   one.
+
+Plus one new shape, from Step 6: a Go fail-closed guard MASKED a SQL default, so
+neither was observable. Two guards, same value, one hiding the other.
+
+### Two harness errors, both mine
+
+- A mutation sweep called `restore()` at the TOP of `run()`, overwriting the
+  mutation before the test ran. Its control run reported "SURVIVED" — the tell.
+  **A control that does not fail invalidates the sweep.**
+- A `.sql` mutation without `sqlc generate` between mutation and test scored four
+  FALSE survivors, and a mutation that could not COMPILE scored as a kill
+  (sqlc died, exit non-zero). Both report separately now: "NOT-A-KILL (build
+  error)".
+
+### Real defects the tests found
+
+- `EffectiveWeight` returned **1.0** for an attestation citing no supporting
+  events — the exact thing §7.17.2 forbids, in the function a caller sums over
+  without validating each input.
+- `LiveFor` permitted any decision that was not `reject`, so an unrecognised
+  decision string was honoured. Now an allow-list.
+- The resolution ladder scored an **absent timestamp as ancient** (0.01), so a
+  change with no recorded provenance date lost every conflict. Now 0.5, neutrally.
+- Migration 99's fork biconditional happily accepted
+  `(forked, diverged_from = own id)`. Needed its own constraint.
+- `COALESCE(jsonb, integer, 3)` does not type-check: `#>` returns jsonb and a
+  jsonb number is not an integer to Postgres. Needed `::int`.
+- `ScoreAllocation` read a weights map as a COMPLETE replacement, so a partial
+  override silently zeroed five of seven signals.
+
+### One-off that looked like a regression
+
+A full-suite run failed 7 packages with `relation "performers" already exists`.
+The packages passed in isolation and two subsequent full runs were clean: a
+`POSTGRES_NODROP=1` probe from an earlier step had left a database behind, and
+`pgDropAll` drops tables but the migrations then re-ran. Worth knowing the shape,
+because it reads as flakiness and is not.
+
+### Remaining
+
+Step 6's service half, then Steps 7 (onion-routed sync), 7b (cross-instance
+discovery), 8 (personal nodes), and the definition-of-done checklist — which
+includes the citation audit (`every § reference in the code comments resolves to
+a heading in SPEC.md`) and the two named tests:
+`TestTheSyncPayloadNeverContainsContentBytes` and
+`TestTheAllocationPrefersMoreCompleteMetadata` (the latter now exists).
