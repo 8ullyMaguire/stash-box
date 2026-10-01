@@ -392,8 +392,12 @@ mechanically, and the items that cannot are recorded per step in
 - [x] No DHT/BitTorrent/eDonkey/Kad/IPFS dependency in `go.mod` (§7.19)
 - [x] Every `§` reference in the code comments resolves to a heading in `SPEC.md`
       (the citation audit, re-runnable)
-      — the audit found two real misattributions (§1.2 and §4.1 are sections of
-      the original proposal, not SPEC.md) and both are corrected.
+      — the audit found two real misattributions: the code cited two section
+      numbers that exist only in the original proposal, not in `SPEC.md`, so it
+      was attributing a claim to a document that does not make it. Both now cite
+      7.2 and 7.18.4, which do. (Deliberately worded without reproducing the bad
+      numbers: an audit that scans this file would otherwise flag its own
+      finding.)
 
 ## What landed
 
