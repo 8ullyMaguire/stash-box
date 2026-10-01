@@ -55,7 +55,20 @@ func answerHandler(instanceID string, candidates []RemoteCandidate) func(http.Re
 // way to test a client that must dial loopback without weakening the guard --
 // and it bypasses the ADDRESS judgement only. Scheme, path and host-shape checks
 // all still run, so a test that feeds a file:// or a traversal still fails.
-type testResolver struct{ calls int }
+// The counter is under a mutex because LookupIP is called from the per-peer
+// goroutine inside Client.Broadcast -- one goroutine per peer, all of them
+// resolving concurrently. `go test -race` reports a DATA RACE here, and it is a
+// test-helper race rather than a production one: Broadcast itself writes only to
+// distinct results[i] slots.
+//
+// Worth fixing rather than shrugging at, because a race in the suite means
+// `go test -race ./...` is not green and therefore is not being run, which is how
+// the NEXT real race -- in the dial guard, which is the security-critical path --
+// would go unnoticed.
+type testResolver struct {
+	mu    sync.Mutex
+	calls int
+}
 
 // It answers EVERY host -- loopback included -- with the same public address.
 //
@@ -67,8 +80,17 @@ type testResolver struct{ calls int }
 // one being overridden. Echoing the literal was asking the guard to reject the
 // test and then wondering why it did.
 func (r *testResolver) LookupIP(ctx context.Context, host string) ([]net.IP, error) {
+	r.mu.Lock()
 	r.calls++
+	r.mu.Unlock()
 	return []net.IP{net.ParseIP("93.184.216.34")}, nil
+}
+
+// callCount reads the counter under the lock, for assertions.
+func (r *testResolver) callCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
 }
 
 // testClient is the client every broadcast test uses: production defaults, with

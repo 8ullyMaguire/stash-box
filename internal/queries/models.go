@@ -111,6 +111,35 @@ func (ns NullNotificationType) Value() (driver.Value, error) {
 	return string(ns.NotificationType), nil
 }
 
+type AllocationPreference struct {
+	ID            uuid.UUID          `db:"id" json:"id"`
+	UserID        uuid.UUID          `db:"user_id" json:"user_id"`
+	InstanceID    uuid.UUID          `db:"instance_id" json:"instance_id"`
+	SignalWeights json.RawMessage    `db:"signal_weights" json:"signal_weights"`
+	UpdatedAt     pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type AnonymitySetting struct {
+	UserID               uuid.UUID  `db:"user_id" json:"user_id"`
+	AnonymityLevel       string     `db:"anonymity_level" json:"anonymity_level"`
+	ContentSharing       bool       `db:"content_sharing" json:"content_sharing"`
+	PublishReputationKey bool       `db:"publish_reputation_key" json:"publish_reputation_key"`
+	LevelChangedAt       time.Time  `db:"level_changed_at" json:"level_changed_at"`
+	SharingOptedInAt     *time.Time `db:"sharing_opted_in_at" json:"sharing_opted_in_at"`
+	CreatedAt            time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt            time.Time  `db:"updated_at" json:"updated_at"`
+}
+
+type AttestationPolicy struct {
+	ID                 uuid.UUID          `db:"id" json:"id"`
+	ReceiverInstanceID uuid.UUID          `db:"receiver_instance_id" json:"receiver_instance_id"`
+	AttestorInstanceID uuid.UUID          `db:"attestor_instance_id" json:"attestor_instance_id"`
+	Decision           string             `db:"decision" json:"decision"`
+	Weight             pgtype.Float8      `db:"weight" json:"weight"`
+	Rationale          string             `db:"rationale" json:"rationale"`
+	UpdatedAt          pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
 type AuthoredQuest struct {
 	ID           uuid.UUID     `db:"id" json:"id"`
 	EntityType   string        `db:"entity_type" json:"entity_type"`
@@ -161,6 +190,17 @@ type ContentDenylistTag struct {
 	// Why this entity is denied. Nullable: an operator may deny without stating why.
 	Reason    *string            `db:"reason" json:"reason"`
 	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type ContentReplica struct {
+	ID                uuid.UUID          `db:"id" json:"id"`
+	SceneID           uuid.UUID          `db:"scene_id" json:"scene_id"`
+	HostingInstanceID uuid.UUID          `db:"hosting_instance_id" json:"hosting_instance_id"`
+	ManifestHash      string             `db:"manifest_hash" json:"manifest_hash"`
+	ContentHash       string             `db:"content_hash" json:"content_hash"`
+	LastVerifiedAt    pgtype.Timestamptz `db:"last_verified_at" json:"last_verified_at"`
+	VerifiedOk        bool               `db:"verified_ok" json:"verified_ok"`
+	CreatedAt         pgtype.Timestamptz `db:"created_at" json:"created_at"`
 }
 
 type Draft struct {
@@ -338,12 +378,61 @@ type ImageTypeGroup struct {
 	Enabled     bool    `db:"enabled" json:"enabled"`
 }
 
+type Instance struct {
+	ID                  uuid.UUID          `db:"id" json:"id"`
+	Fingerprint         string             `db:"fingerprint" json:"fingerprint"`
+	Name                string             `db:"name" json:"name"`
+	CapabilityProfile   json.RawMessage    `db:"capability_profile" json:"capability_profile"`
+	TrustThresholds     json.RawMessage    `db:"trust_thresholds" json:"trust_thresholds"`
+	FederationKeys      json.RawMessage    `db:"federation_keys" json:"federation_keys"`
+	Roles               []string           `db:"roles" json:"roles"`
+	PublicKey           string             `db:"public_key" json:"public_key"`
+	PrivateKeyEncrypted string             `db:"private_key_encrypted" json:"private_key_encrypted"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type InstanceTasteVector struct {
+	InstanceID uuid.UUID          `db:"instance_id" json:"instance_id"`
+	Dimensions int                `db:"dimensions" json:"dimensions"`
+	Vector     json.RawMessage    `db:"vector" json:"vector"`
+	ComputedAt pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
+}
+
 type InviteKey struct {
 	ID          uuid.UUID  `db:"id" json:"id"`
 	GeneratedBy uuid.UUID  `db:"generated_by" json:"generated_by"`
 	GeneratedAt time.Time  `db:"generated_at" json:"generated_at"`
 	Uses        *int       `db:"uses" json:"uses"`
 	ExpireTime  *time.Time `db:"expire_time" json:"expire_time"`
+}
+
+type MetadataChange struct {
+	ID                uuid.UUID          `db:"id" json:"id"`
+	OriginInstanceID  uuid.UUID          `db:"origin_instance_id" json:"origin_instance_id"`
+	OriginUserKey     string             `db:"origin_user_key" json:"origin_user_key"`
+	InstanceSignature string             `db:"instance_signature" json:"instance_signature"`
+	EntityType        string             `db:"entity_type" json:"entity_type"`
+	EntityID          uuid.UUID          `db:"entity_id" json:"entity_id"`
+	State             string             `db:"state" json:"state"`
+	DivergedFrom      uuid.NullUUID      `db:"diverged_from" json:"diverged_from"`
+	CreatedAt         pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type MetadataChangeConfirmation struct {
+	MetadataChangeID     uuid.UUID          `db:"metadata_change_id" json:"metadata_change_id"`
+	ConfirmingInstanceID uuid.UUID          `db:"confirming_instance_id" json:"confirming_instance_id"`
+	Note                 *string            `db:"note" json:"note"`
+	ConfirmedAt          pgtype.Timestamptz `db:"confirmed_at" json:"confirmed_at"`
+}
+
+type MetadataChangeVote struct {
+	MetadataChangeID uuid.UUID          `db:"metadata_change_id" json:"metadata_change_id"`
+	VoterUserID      uuid.UUID          `db:"voter_user_id" json:"voter_user_id"`
+	Side             string             `db:"side" json:"side"`
+	Weight           float64            `db:"weight" json:"weight"`
+	Note             *string            `db:"note" json:"note"`
+	CastAt           pgtype.Timestamptz `db:"cast_at" json:"cast_at"`
 }
 
 type ModAudit struct {
@@ -364,6 +453,17 @@ type Notification struct {
 	CreatedAt time.Time        `db:"created_at" json:"created_at"`
 	ReadAt    *time.Time       `db:"read_at" json:"read_at"`
 	Data      *json.RawMessage `db:"data" json:"data"`
+}
+
+type PeerRelationship struct {
+	ID                 uuid.UUID          `db:"id" json:"id"`
+	LocalInstanceID    uuid.UUID          `db:"local_instance_id" json:"local_instance_id"`
+	RemoteInstanceID   uuid.UUID          `db:"remote_instance_id" json:"remote_instance_id"`
+	Tier               string             `db:"tier" json:"tier"`
+	AgreementSignature string             `db:"agreement_signature" json:"agreement_signature"`
+	EstablishedAt      pgtype.Timestamptz `db:"established_at" json:"established_at"`
+	RevokedAt          pgtype.Timestamptz `db:"revoked_at" json:"revoked_at"`
+	AgreementExpiresAt pgtype.Timestamptz `db:"agreement_expires_at" json:"agreement_expires_at"`
 }
 
 type Performer struct {
@@ -448,6 +548,45 @@ type PerformerUrl struct {
 	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
 	Url         string    `db:"url" json:"url"`
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
+}
+
+type PreservationAlert struct {
+	ID           uuid.UUID          `db:"id" json:"id"`
+	SceneID      uuid.UUID          `db:"scene_id" json:"scene_id"`
+	Severity     string             `db:"severity" json:"severity"`
+	ReplicaCount int                `db:"replica_count" json:"replica_count"`
+	ResolvedAt   pgtype.Timestamptz `db:"resolved_at" json:"resolved_at"`
+	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type PreservationPolicy struct {
+	InstanceID           uuid.UUID          `db:"instance_id" json:"instance_id"`
+	MinReplicas          int                `db:"min_replicas" json:"min_replicas"`
+	MaxReplicas          *int               `db:"max_replicas" json:"max_replicas"`
+	StorageBudgetBytes   pgtype.Int8        `db:"storage_budget_bytes" json:"storage_budget_bytes"`
+	BandwidthBudgetBytes pgtype.Int8        `db:"bandwidth_budget_bytes" json:"bandwidth_budget_bytes"`
+	RetentionDays        *int               `db:"retention_days" json:"retention_days"`
+	Overrides            json.RawMessage    `db:"overrides" json:"overrides"`
+	UpdatedAt            pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type QuorumRule struct {
+	InstanceID            uuid.UUID          `db:"instance_id" json:"instance_id"`
+	RequiredConfirmations int                `db:"required_confirmations" json:"required_confirmations"`
+	UpdatedAt             pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type ReputationAttestation struct {
+	ID                  uuid.UUID          `db:"id" json:"id"`
+	AttestingInstanceID uuid.UUID          `db:"attesting_instance_id" json:"attesting_instance_id"`
+	SubjectUserID       uuid.UUID          `db:"subject_user_id" json:"subject_user_id"`
+	SubjectInstanceID   uuid.UUID          `db:"subject_instance_id" json:"subject_instance_id"`
+	Claim               json.RawMessage    `db:"claim" json:"claim"`
+	SupportingEventIds  []int64            `db:"supporting_event_ids" json:"supporting_event_ids"`
+	IssuedAt            pgtype.Timestamptz `db:"issued_at" json:"issued_at"`
+	ExpiresAt           pgtype.Timestamptz `db:"expires_at" json:"expires_at"`
+	Signature           string             `db:"signature" json:"signature"`
+	RevokedAt           pgtype.Timestamptz `db:"revoked_at" json:"revoked_at"`
 }
 
 type Review struct {
@@ -587,6 +726,34 @@ type SiteDetail struct {
 	EthicalLabels  []string           `db:"ethical_labels" json:"ethical_labels"`
 	UpdatedBy      uuid.NullUUID      `db:"updated_by" json:"updated_by"`
 	UpdatedAt      pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type StewardArbitration struct {
+	ID               uuid.UUID          `db:"id" json:"id"`
+	MetadataChangeID uuid.UUID          `db:"metadata_change_id" json:"metadata_change_id"`
+	StewardUserID    uuid.UUID          `db:"steward_user_id" json:"steward_user_id"`
+	Outcome          string             `db:"outcome" json:"outcome"`
+	Rationale        string             `db:"rationale" json:"rationale"`
+	DecidedAt        pgtype.Timestamptz `db:"decided_at" json:"decided_at"`
+}
+
+type StorageAllocation struct {
+	ID             uuid.UUID          `db:"id" json:"id"`
+	InstanceID     uuid.UUID          `db:"instance_id" json:"instance_id"`
+	SceneID        uuid.UUID          `db:"scene_id" json:"scene_id"`
+	Score          float64            `db:"score" json:"score"`
+	ScoreBreakdown json.RawMessage    `db:"score_breakdown" json:"score_breakdown"`
+	Reason         string             `db:"reason" json:"reason"`
+	AllocatedAt    pgtype.Timestamptz `db:"allocated_at" json:"allocated_at"`
+}
+
+type StorageContribution struct {
+	ID           uuid.UUID     `db:"id" json:"id"`
+	UserID       uuid.UUID     `db:"user_id" json:"user_id"`
+	BytesOffered int64         `db:"bytes_offered" json:"bytes_offered"`
+	SceneID      uuid.NullUUID `db:"scene_id" json:"scene_id"`
+	CreatedAt    time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time     `db:"updated_at" json:"updated_at"`
 }
 
 type Studio struct {

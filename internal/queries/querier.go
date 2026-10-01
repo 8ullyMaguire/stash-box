@@ -22,12 +22,20 @@ type Querier interface {
 	// when their integration silently stopped working.
 	AbandonWebhookDelivery(ctx context.Context, arg AbandonWebhookDeliveryParams) error
 	AddAuthoredQuestItem(ctx context.Context, arg AddAuthoredQuestItemParams) (AuthoredQuestItem, error)
+	// One vote per user per change, and a vote can be CHANGED while a dispute is
+	// live: §7.18.1's community vote is a live tally, not a sealed ballot. A
+	// revised vote overwrites rather than appends, which is also what keeps
+	// metadata_change_votes_one_per_user meaningful.
+	AddCommunityVote(ctx context.Context, arg AddCommunityVoteParams) (MetadataChangeVote, error)
 	// Proposes a candidate.
 	//
 	// The unique (query_id, entity_type, entity_id) means one suggestion per entity
 	// per query: re-suggesting is not more signal, and allowing it would let one
 	// person weight the vote.
 	AddIdentificationCandidate(ctx context.Context, arg AddIdentificationCandidateParams) (IdentificationCandidate, error)
+	// Idempotent per (change, confirming instance) so a retry cannot inflate the
+	// count — the same reason RevokeAttestation is idempotent.
+	AddQuorumConfirmation(ctx context.Context, arg AddQuorumConfirmationParams) (MetadataChangeConfirmation, error)
 	// Record that `alternative_site_id` is an alternative to `site_id`.
 	//
 	// The self-link is prevented by the table's CHECK and NOT re-checked here. Adding
@@ -93,6 +101,8 @@ type Querier interface {
 	// one).
 	ClearDownvoteEditNotifications(ctx context.Context, id uuid.UUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
+	// How much this instance has placed, for the capacity path.
+	CountAllocationsForInstance(ctx context.Context, instanceID uuid.UUID) (int64, error)
 	// The count of items a quest holds, used to refuse authoring more than the
 	// target rather than silently truncating.
 	CountAuthoredQuestItems(ctx context.Context, questID uuid.UUID) (int64, error)
@@ -134,6 +144,18 @@ type Querier interface {
 	CountIdentificationVotesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error)
+	// How many DISTINCT trusted peers have confirmed a pending change.
+	//
+	// count(DISTINCT confirming_instance_id) and not count(*): §7.18.1 says "three
+	// trusted peers confirm", which is three PEERS. An instance that confirms the
+	// same change ten times is one peer, and counting rows would let it manufacture
+	// a quorum alone.
+	CountQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) (int64, error)
+	// The count §7.18.2's alert is computed from. Separate from ListReplicasForScene
+	// because the alert path needs one row and not the whole set: the difference is
+	// not a micro-optimisation, it is what keeps a scene with many replicas from
+	// materialising all of them to answer a yes/no question.
+	CountReplicasForScene(ctx context.Context, sceneID uuid.UUID) (int64, error)
 	// Total published reviews for an entity, unpaginated. Separate from
 	// GetReviewAverage because the paginated list is capped at 100 by the caller and
 	// a count taken from a capped list is a count of the cap.
@@ -168,6 +190,17 @@ type Querier interface {
 	// How many are still pending for an endpoint. Shown on the settings page so a user
 	// can see their queue is backing up BEFORE deliveries start failing.
 	CountWebhookDeliveries(ctx context.Context, endpointID uuid.UUID) (int, error)
+	// Reputation attestation and per-receiver policy queries. Phase 4 Step 3
+	// (SPEC §7.17.2).
+	//
+	// §7.17.2 is explicit that honouring is "policy, per-receiver, and never
+	// automatic", so every read here is scoped by a receiver and there is no query
+	// that returns "all attestations we honour". A query that did would make the
+	// default visible in the shape of the answer.
+	// The claim and the rows to re-derive it, together. §7.17.2 forbids storing the
+	// level without the events: a receiver that keeps only the claim has adopted a
+	// second source of truth it cannot audit.
+	CreateAttestation(ctx context.Context, arg CreateAttestationParams) (ReputationAttestation, error)
 	// Authored quests, bounties and claiming (SPEC §7.7).
 	//
 	// GENERATED quests (internal/service/quest) are a pure function of the archive and
@@ -249,8 +282,36 @@ type Querier interface {
 	CreateImageTypeAssignments(ctx context.Context, arg []CreateImageTypeAssignmentsParams) (int64, error)
 	// Invite key queries
 	CreateInviteKey(ctx context.Context, arg CreateInviteKeyParams) (InviteKey, error)
+	// Change propagation, quorum, and divergence. Phase 4 Step 4
+	// (SPEC §7.18.1).
+	//
+	// The property: conflicts resolve in a SPECIFIED ORDER — recency plus trust
+	// weight, then community vote, then steward arbitration, then fork — and a
+	// later, cheaper pass must never pre-empt an earlier, dearer one. Everything in
+	// this migration exists to make that order observable and unskippable.
+	//
+	// 'forked' is a TERMINAL and legitimate outcome, not a pending failure. Forking
+	// is what §7.18.1 calls the outcome when resolution is genuinely ambiguous.
+	CreateMetadataChange(ctx context.Context, arg CreateMetadataChangeParams) (MetadataChange, error)
 	CreateModAudit(ctx context.Context, arg CreateModAuditParams) (ModAudit, error)
 	CreateOrReplaceFingerprint(ctx context.Context, arg CreateOrReplaceFingerprintParams) error
+	// Peer relationship queries. Phase 4 Step 2 (SPEC §7.17.3).
+	//
+	// Read-side and write-side for the signed agreement between two instances.
+	//
+	// REVOCATION IS FILTERED IN SQL HERE, ON EVERY READ, and that is the point.
+	// SPEC §7.17.3 makes a peer relationship revocable by either side at any time,
+	// and the plan's own verification for Step 2 is "a revoked peer returns from no
+	// query" — including discovery, which is the path a revocation is most likely
+	// to survive in because it was written first and tested last. A `revoked_at IS
+	// NULL` a caller can forget is a filter that will be forgotten; a revoked peer
+	// one query forgot is a peer the mesh still talks to.
+	//
+	// Expiry is NOT filtered here. An expired agreement is still a row, and the
+	// reader decides whether to honour it — see Relationship.Live. Folding expiry
+	// into SQL would make "lapsed" and "revoked" the same observation at every call
+	// site, which is precisely the distinction §7.17.3 needs kept.
+	CreatePeerRelationship(ctx context.Context, arg CreatePeerRelationshipParams) (PeerRelationship, error)
 	// Performer queries
 	CreatePerformer(ctx context.Context, arg CreatePerformerParams) (Performer, error)
 	CreatePerformerAliases(ctx context.Context, arg []CreatePerformerAliasesParams) (int64, error)
@@ -323,6 +384,11 @@ type Querier interface {
 	CreateSite(ctx context.Context, arg CreateSiteParams) (Site, error)
 	// Site category queries
 	CreateSiteCategory(ctx context.Context, arg CreateSiteCategoryParams) (SiteCategory, error)
+	// A steward's decision. Recorded as a ROW, never a state transition, because
+	// arbitration is the third of four ordered passes: recording it in the change's
+	// state would make the order unobservable and let a later cheap pass overwrite
+	// what a dearer one decided.
+	CreateStewardArbitration(ctx context.Context, arg CreateStewardArbitrationParams) (StewardArbitration, error)
 	// Studio queries
 	CreateStudio(ctx context.Context, arg CreateStudioParams) (Studio, error)
 	// Studio aliases
@@ -377,6 +443,19 @@ type Querier interface {
 	// the whole point of AT TIME ZONE.
 	DatabaseNow(ctx context.Context) (time.Time, error)
 	DeleteAllSceneFingerprintSubmissions(ctx context.Context, arg DeleteAllSceneFingerprintSubmissionsParams) (int64, error)
+	// Withdrawing a preference. NOT the same as setting every weight to zero: a zero
+	// weight is a statement that the signal does not matter to this user, and
+	// deleting says they no longer have an opinion. Both are legitimate, so the
+	// difference is preserved rather than collapsed.
+	DeleteAllocationPreference(ctx context.Context, arg DeleteAllocationPreferenceParams) (int64, error)
+	// There is no FK from anonymity_settings to users (a fully anonymous user has no
+	// account), so the user-deletion path cannot rely on a cascade and calls this.
+	DeleteAnonymitySettings(ctx context.Context, userID uuid.UUID) error
+	// Removing a stance is NOT the same as rejecting: with no policy the attestor is
+	// simply not honoured (ErrNoPolicy), which is indistinguishable in effect from
+	// rejection but is a different recorded fact. Retained because an operator should
+	// reject on purpose rather than by deletion.
+	DeleteAttestationPolicy(ctx context.Context, arg DeleteAttestationPolicyParams) error
 	DeleteAuthoredQuest(ctx context.Context, id uuid.UUID) error
 	// Removing a collage. The snapshots it referenced are NOT deleted: the FK is ON
 	// DELETE SET NULL, so they return to the unassigned pool and a later generation can
@@ -408,6 +487,11 @@ type Querier interface {
 	DeleteInviteKey(ctx context.Context, id uuid.UUID) error
 	DeleteNotificationsByEditComments(ctx context.Context, editID uuid.UUID) error
 	DeleteNotificationsByTargetID(ctx context.Context, id uuid.UUID) error
+	// Hard delete is NOT how revocation works; see RevokePeerRelationship. This exists
+	// for removing a relationship when the REGISTRY row is being purged and the
+	// relationship row must not outlive it, which the CASCADE on remote_instance_id
+	// already handles — so its only remaining caller is a test teardown.
+	DeletePeerRelationship(ctx context.Context, id uuid.UUID) error
 	DeletePerformer(ctx context.Context, id uuid.UUID) error
 	// Performer aliases
 	DeletePerformerAliases(ctx context.Context, performerID uuid.UUID) error
@@ -422,6 +506,10 @@ type Querier interface {
 	DeletePerformerTattoos(ctx context.Context, performerID uuid.UUID) error
 	// Performer URLs
 	DeletePerformerURLs(ctx context.Context, performerID uuid.UUID) error
+	// A replica is GONE, and the caller needs to know it was this row so it can
+	// re-evaluate the alert. Returning the row rather than a count is what makes
+	// "the last replica of this scene disappeared" detectable at the call site.
+	DeleteReplica(ctx context.Context, arg DeleteReplicaParams) (ContentReplica, error)
 	// The author deleting their own review, or a moderator removing it outright.
 	// Returns the row so the caller can confirm WHICH review went; a DELETE that
 	// matches nothing and returns nothing is indistinguishable from success in a
@@ -441,6 +529,7 @@ type Querier interface {
 	DeleteSceneURLs(ctx context.Context, sceneID uuid.UUID) error
 	DeleteSite(ctx context.Context, id uuid.UUID) error
 	DeleteSiteCategory(ctx context.Context, id int) error
+	DeleteStorageContribution(ctx context.Context, arg DeleteStorageContributionParams) error
 	DeleteStudio(ctx context.Context, id uuid.UUID) error
 	DeleteStudioAliases(ctx context.Context, studioID uuid.UUID) error
 	DeleteStudioFavorite(ctx context.Context, arg DeleteStudioFavoriteParams) error
@@ -630,6 +719,16 @@ type Querier interface {
 	// Every rollup row. Used when a threshold changes and every level must be
 	// recomputed (see RebuildLevels in internal/service/trust).
 	GetAllUserTrust(ctx context.Context) ([]UserTrust, error)
+	GetAllocation(ctx context.Context, id uuid.UUID) (StorageAllocation, error)
+	GetAllocationPreference(ctx context.Context, arg GetAllocationPreferenceParams) (AllocationPreference, error)
+	GetAnonymitySettings(ctx context.Context, userID uuid.UUID) (AnonymitySetting, error)
+	// Includes revoked and expired rows. This is the audit read: a receiver must be
+	// able to see a WITHDRAWN claim beside the live one, or a revocation is invisible
+	// to the very review that would catch a lying attestor.
+	GetAttestation(ctx context.Context, id uuid.UUID) (ReputationAttestation, error)
+	// The receiver's own policy toward one attestor. Returns no row when none exists,
+	// which the service turns into ErrNoPolicy — never into an implicit accept.
+	GetAttestationPolicy(ctx context.Context, arg GetAttestationPolicyParams) (AttestationPolicy, error)
 	GetChildStudios(ctx context.Context, parentStudioID uuid.NullUUID) ([]Studio, error)
 	GetCollageForScene(ctx context.Context, sceneID uuid.UUID) (Collage, error)
 	GetEditComments(ctx context.Context, editID uuid.UUID) ([]EditComment, error)
@@ -646,6 +745,35 @@ type Querier interface {
 	GetEditsBySceneIds(ctx context.Context, sceneIds []uuid.UUID) ([]GetEditsBySceneIdsRow, error)
 	GetEditsByStudio(ctx context.Context, studioID uuid.UUID) ([]Edit, error)
 	GetEditsByTag(ctx context.Context, tagID uuid.UUID) ([]Edit, error)
+	// §4.1's precedence, resolved IN SQL.
+	//
+	// The per-scene override wins if present, else the instance minimum, else the
+	// documented default of 3. The COALESCE chain is the precedence rule: the most
+	// specific wins, and it is written once, here, rather than in every caller.
+	//
+	// A missing instance row is not an error and not zero. An instance with no policy
+	// row is an instance using the defaults, and §7.3's "a scene is hosted on at least
+	// three instances" is a mesh-wide floor expressed as a default. Returning 0 would
+	// exempt an unconfigured instance from every preservation alert in the mesh --
+	// which is the shape of R074's hardcoded schemaVersion: nothing is applied and
+	// nothing reports an error.
+	//
+	// The JSONB path lookup: overrides -> entity kind -> entity id -> min_replicas.
+	// The (->) operator returns NULL for a missing key rather than erroring, so a
+	// policy with overrides for other entities resolves to the default rather than to
+	// an exception.
+	// The ::int CASTS on the override term are load-bearing, and were found by the
+	// integration test rather than by inspection: the #> and -> operators return
+	// jsonb, and COALESCE requires its arguments to share a type, so
+	// COALESCE(jsonb, integer, 3) fails with
+	//
+	//   ERROR: COALESCE types jsonb and integer cannot be matched
+	//
+	// A jsonb number is not an integer to Postgres even when it reads as one. The
+	// cast also means a malformed override (a STRING where a number belongs) is a
+	// cast error rather than a silent 0, which would read as "host nothing" and
+	// exempt the scene from preservation.
+	GetEffectiveMinReplicas(ctx context.Context, arg GetEffectiveMinReplicasParams) (interface{}, error)
 	// Elo / Glicko-2 queries (SPEC §9, migration 77).
 	//
 	// elo_votes is the source of truth and is append-only; elo_ratings is a cache
@@ -684,6 +812,22 @@ type Querier interface {
 	GetImageTypesByTarget(ctx context.Context, target string) ([]ImageType, error)
 	// Gets current images for target entity and merges with edit's added_images/removed_images
 	GetImagesForEdit(ctx context.Context, id uuid.UUID) ([]Image, error)
+	// The most recent arbitration for a change. A change may be arbitrated more than
+	// once as new evidence appears, and the LATEST is what stands: taking the first
+	// would freeze a decision that a steward has since revised.
+	GetLatestStewardArbitration(ctx context.Context, metadataChangeID uuid.UUID) (StewardArbitration, error)
+	// "What does the mesh believe about this user", and the only read a receiver's
+	// honouring decision is made against.
+	//
+	// Filters revoked_at IS NULL but NOT expires_at: an expired attestation is still
+	// a stored claim, and whether to honour it is the reader's call at the moment it
+	// is read. Folding expiry in here would make "lapsed" and "withdrawn" the same
+	// observation, which is the distinction §7.17.2's steward arbitration needs.
+	//
+	// Ordered newest first so a replacement supersedes its predecessor even where two
+	// rows exist (which the partial unique index permits only for an expired-but-
+	// unrevoked predecessor — see migration 98's note on that known limit).
+	GetLiveAttestationForSubject(ctx context.Context, arg GetLiveAttestationForSubjectParams) (ReputationAttestation, error)
 	// Gets current performers for target entity and merges with edit's added_performers/removed_performers
 	GetMergedPerformersForEdit(ctx context.Context, id uuid.UUID) ([]GetMergedPerformersForEditRow, error)
 	// Gets current aliases for target studio entity and merges with edit's added_aliases/removed_aliases
@@ -715,7 +859,20 @@ type Querier interface {
 	// result: URL
 	// Gets current URLs for target entity and merges with edit's added_urls/removed_urls
 	GetMergedURLsForEdit(ctx context.Context, id uuid.UUID) ([]GetMergedURLsForEditRow, error)
+	GetMetadataChange(ctx context.Context, id uuid.UUID) (MetadataChange, error)
 	GetModAuditCount(ctx context.Context, arg GetModAuditCountParams) (int64, error)
+	GetOpenAlertForScene(ctx context.Context, sceneID uuid.UUID) (PreservationAlert, error)
+	// The override alone, or no row. Used by the precedence test to prove the two
+	// sources can disagree, which is the only way "the override wins" is observable.
+	GetOverrideMinReplicas(ctx context.Context, arg GetOverrideMinReplicasParams) (int, error)
+	// Deliberately does NOT filter revoked_at: this is the one read whose job is to
+	// answer "does this agreement exist, and is it revoked?" for an audit and for
+	// re-establishing a relationship. Every other read goes through
+	// QueryLivePeerRelationships.
+	GetPeerRelationship(ctx context.Context, id uuid.UUID) (PeerRelationship, error)
+	// The idempotency check before Create, so re-running a handshake updates rather
+	// than colliding on peer_relationships_pair_unique.
+	GetPeerRelationshipByPair(ctx context.Context, arg GetPeerRelationshipByPairParams) (PeerRelationship, error)
 	GetPerformerAliases(ctx context.Context, performerID uuid.UUID) ([]string, error)
 	// Performer images
 	GetPerformerImages(ctx context.Context, performerID uuid.UUID) ([]Image, error)
@@ -723,7 +880,18 @@ type Querier interface {
 	GetPerformerSearchFacets(ctx context.Context, arg GetPerformerSearchFacetsParams) (interface{}, error)
 	GetPerformerTattoos(ctx context.Context, performerID uuid.UUID) ([]GetPerformerTattoosRow, error)
 	GetPerformerURLs(ctx context.Context, performerID uuid.UUID) ([]GetPerformerURLsRow, error)
+	// The instance's OWN row, overrides NOT applied. Read by the policy editor and by
+	// the operator surface, where the point is to show what is configured rather than
+	// what is effective.
+	//
+	// Returns no row for an instance with no policy, which the service turns into the
+	// documented defaults -- never into "no policy, so exempt".
+	GetPreservationPolicy(ctx context.Context, instanceID uuid.UUID) (PreservationPolicy, error)
 	GetPrimaryEditCommentID(ctx context.Context, editID uuid.UUID) (uuid.UUID, error)
+	// Returns no row when unset. The service turns that into the documented default
+	// of 3, which is §7.18.1's own example rather than an invented constant.
+	GetQuorumRule(ctx context.Context, instanceID uuid.UUID) (QuorumRule, error)
+	GetReplica(ctx context.Context, arg GetReplicaParams) (ContentReplica, error)
 	// The mean rating for an entity, and the count behind it.
 	//
 	// count(*) is returned alongside because an average of one 5-star review and an
@@ -768,6 +936,10 @@ type Querier interface {
 	// duplicated name (only possible if the index is absent) degrades to "take the
 	// first" instead of erroring the caller.
 	GetSitesByName(ctx context.Context, upper interface{}) ([]Site, error)
+	// IS NOT DISTINCT FROM, not =, because this query answers for both cases: `=`
+	// against NULL yields NULL (not true), so a general contribution would never be
+	// found with an equality test and would silently look absent.
+	GetStorageContribution(ctx context.Context, arg GetStorageContributionParams) (StorageContribution, error)
 	GetStudioAliases(ctx context.Context, studioID uuid.UUID) ([]string, error)
 	GetStudioImages(ctx context.Context, studioID uuid.UUID) ([]uuid.UUID, error)
 	GetStudioURLs(ctx context.Context, studioID uuid.UUID) ([]StudioUrl, error)
@@ -820,12 +992,40 @@ type Querier interface {
 	HasVotedForCandidate(ctx context.Context, arg HasVotedForCandidateParams) (bool, error)
 	InviteKeyUsed(ctx context.Context, id uuid.UUID) (*int, error)
 	IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
+	// Whether a scene is already placed on an instance. The scheduler's idempotence
+	// check: allocating a scene that is already here would consume capacity for
+	// content this instance already has.
+	IsSceneAllocatedHere(ctx context.Context, arg IsSceneAllocatedHereParams) (bool, error)
+	// Every alert for a scene, resolved included. The audit read: "how often does this
+	// instance drop content" is unanswerable if resolution deletes the row.
+	ListAlertHistoryForScene(ctx context.Context, sceneID uuid.UUID) ([]PreservationAlert, error)
+	// Every preference signal this instance is scoring against. Read by the
+	// scheduler, not by a user-facing surface: the point is to aggregate them as
+	// inputs, and a per-user read would let one user's weights be applied alone.
+	ListAllocationPreferencesForInstance(ctx context.Context, instanceID uuid.UUID) ([]AllocationPreference, error)
+	// The tuning read: the highest-scoring placements, for "the scheduler is placing
+	// X and not Y, why". Ordered by score DESC because the ranking IS the score.
+	ListAllocationsByScore(ctx context.Context, limit int32) ([]StorageAllocation, error)
+	// The audit read: what has this instance placed, newest first.
+	ListAllocationsForInstance(ctx context.Context, instanceID uuid.UUID) ([]StorageAllocation, error)
+	// Every stance this receiver has taken, for the operator surface that makes an
+	// unauthenticated attestation chain visible rather than silent.
+	ListAttestationPolicies(ctx context.Context, receiverInstanceID uuid.UUID) ([]AttestationPolicy, error)
+	// The sybil audit: everything one instance has claimed, for an operator asking
+	// "is this instance minting attestations for users it does not host". Revoked
+	// rows included, for the same audit reason as GetAttestation.
+	ListAttestationsByAttestor(ctx context.Context, attestingInstanceID uuid.UUID) ([]ReputationAttestation, error)
 	// The frames of a collage, in playback order.
 	//
 	// The read path for rendering, covered by a partial index on
 	// (collage_id, timestamp_ms) so this is an index scan and not a sort of the
 	// scene's entire snapshot set.
 	ListCollageSnapshots(ctx context.Context, sceneID uuid.UUID) ([]SceneSnapshot, error)
+	ListCommunityVotes(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeVote, error)
+	// The incident question: "who is sharing content with the mesh". Anonymous users
+	// cannot be sharing -- there is no account to attach sharing to -- so they are
+	// excluded for the same reason as above.
+	ListContentSharingUsers(ctx context.Context) ([]AnonymitySetting, error)
 	ListDeniedPerformerIDs(ctx context.Context) ([]uuid.UUID, error)
 	ListDeniedStudioIDs(ctx context.Context) ([]uuid.UUID, error)
 	// The tag half of the content denylist, for the access rule that IS enforced.
@@ -861,6 +1061,14 @@ type Querier interface {
 	// The candidate set for a broadcast. Filters `enabled` in SQL rather than in Go
 	// so the broadcast path cannot accidentally read a disabled peer.
 	ListEnabledFederationPeers(ctx context.Context) ([]FederationPeer, error)
+	// §7.18.5's "optional federation". Anonymous users are excluded: "fully anonymous
+	// (onion-routed metadata, no account)" means not discoverable by peers, and a query
+	// that listed them would be a way around the level the user chose.
+	//
+	// Ordered by user_id, NOT by name: the discovery surface must be deterministic, or
+	// two operators reading the same list see different orders and one of them is
+	// wrong.
+	ListFederatingUsers(ctx context.Context) ([]AnonymitySetting, error)
 	// Operator surface, so ordering is by name rather than by id: a list whose
 	// order changes between calls is a list nobody can scan.
 	ListFederationPeers(ctx context.Context) ([]FederationPeer, error)
@@ -875,6 +1083,10 @@ type Querier interface {
 	// would keep the first answer forever, which is the stale-evidence problem
 	// SPEC F3 exists to prevent -- just on a single row instead of a whole query.
 	ListForeignCandidatesByQuery(ctx context.Context, queryID uuid.UUID) ([]IdentificationForeignCandidate, error)
+	// Every fork on an entity, for the operator surface that makes divergence
+	// visible rather than silent. 'forked' rows only, so this cannot drift into a
+	// general change log.
+	ListForks(ctx context.Context, arg ListForksParams) ([]MetadataChange, error)
 	// A query's candidates WITH their tallies.
 	//
 	// LEFT JOIN plus count, so a candidate nobody has voted for still appears with
@@ -907,6 +1119,17 @@ type Querier interface {
 	// would order the scenes and leave the performers in whatever order the planner
 	// produced, interleaving the two.
 	ListIncompleteEntities(ctx context.Context, arg ListIncompleteEntitiesParams) ([]uuid.UUID, error)
+	// The audit read: everything one instance has pushed, for an operator asking
+	// "which changes is this instance trying to make us apply".
+	ListMetadataChangesByInstance(ctx context.Context, originInstanceID uuid.UUID) ([]MetadataChange, error)
+	// Every version held for one entity, newest first. This is the read behind
+	// "users can see which instances hold which version": a single row would show
+	// only one version, which is exactly what the divergence marker exists to
+	// prevent.
+	ListMetadataChangesForEntity(ctx context.Context, arg ListMetadataChangesForEntityParams) ([]MetadataChange, error)
+	// The allocation queue, oldest first: §7.18.2 promotes an endangered scene to the
+	// TOP of every matching instance's queue, so the ordering is the requirement.
+	ListOpenAlerts(ctx context.Context) ([]PreservationAlert, error)
 	// The board's queue: open queries, newest first.
 	//
 	// Bounded by the caller and defaulted in the service. An unbounded queue is a
@@ -915,6 +1138,13 @@ type Querier interface {
 	// The partial index on status='open' covers exactly this, so the filter is not
 	// costing a scan of solved and abandoned queries.
 	ListOpenIdentificationQueries(ctx context.Context, limit int32) ([]IdentificationQuery, error)
+	// The quorum queue: changes awaiting confirmation, oldest first so a starved
+	// change cannot be overtaken indefinitely by a flood of newer ones.
+	ListPendingMetadataChanges(ctx context.Context) ([]MetadataChange, error)
+	ListQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeConfirmation, error)
+	// "Which instances hold this scene", newest first. The preservation check reads
+	// this to count replicas, so it is the hottest query in the content plane.
+	ListReplicasForScene(ctx context.Context, sceneID uuid.UUID) ([]ContentReplica, error)
 	// "Everything the community has worked out about this performer."
 	//
 	// This is the query that turns a solved query into a CANONICAL LINK, per §5: the
@@ -979,6 +1209,11 @@ type Querier interface {
 	// that has gone quiet are both "do not ask", but they are different facts and
 	// the operator surface shows them differently.
 	ListStaleFederationPeers(ctx context.Context, lastSeenAt pgtype.Timestamptz) ([]FederationPeer, error)
+	// "Which users are contributing capacity for this endangered scene" -- the question
+	// §7.18.2's preservation alerts raise. Descending by capacity, then by user_id, so
+	// the biggest backer is first and two equal backers are still ordered.
+	ListStorageContributionsForScene(ctx context.Context, sceneID uuid.NullUUID) ([]StorageContribution, error)
+	ListStorageContributors(ctx context.Context) ([]StorageContribution, error)
 	// The pool a collage generation samples from.
 	//
 	// Excludes snapshots already committed to a collage. On a REgeneration the old
@@ -986,6 +1221,10 @@ type Querier interface {
 	// pool again -- which is what makes a re-roll able to pick different frames rather
 	// than only from whatever the last generation left behind.
 	ListUnassignedSnapshots(ctx context.Context, sceneID uuid.UUID) ([]SceneSnapshot, error)
+	// The repair queue: §7.18.2's "a failed verification triggers re-download from a
+	// healthy peer". Oldest first, so a replica that has been failing longest is
+	// repaired first rather than the one most recently discovered bad.
+	ListUnverifiedReplicas(ctx context.Context) ([]ContentReplica, error)
 	// Activity days and streaks (SPEC §12, phase 2 step 8).
 	//
 	// Both are DERIVED from trust_events rather than stored, for the same reason
@@ -1048,6 +1287,14 @@ type Querier interface {
 	LoadClusterSubmissions(ctx context.Context, fingerprintIds []int) ([]LoadClusterSubmissionsRow, error)
 	LoadLinkedOshashSubmissions(ctx context.Context, phashFingerprintIds []int) ([]LoadLinkedOshashSubmissionsRow, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
+	// A divergence marker. Set ONLY here, and only to a row that is actually
+	// being marked as the other side of a conflict.
+	//
+	// `diverged_from` is SELF-REFERENTIAL: it points at the change this one is
+	// retained alongside. Both rows are kept (§7.18.1: "if two versions of truth
+	// are needed, both are kept"), so the pair is walked from either end and users
+	// can see which instances hold which version.
+	MarkMetadataChangeDiverged(ctx context.Context, arg MarkMetadataChangeDivergedParams) (MetadataChange, error)
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	MarkWebhookDelivered(ctx context.Context, id uuid.UUID) (WebhookDelivery, error)
 	// Records a failed attempt and schedules the next one.
@@ -1097,6 +1344,13 @@ type Querier interface {
 	PerformersMissingField(ctx context.Context, limit int32) ([]uuid.UUID, error)
 	// Prepare a fingerprint move by dropping reports and dupe fingerprint submissions
 	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) ([]PruneSceneFingerprintsForMoveRow, error)
+	// The sanctioned read. Revoked rows are excluded in SQL, and the tier filter is
+	// applied by the caller so one query serves every tier selection.
+	//
+	// Ordered by tier rank then by remote id, so the same input yields the same
+	// order: clock or map-iteration order leaking into a peering list is a real and
+	// invisible bug, and the discovery path depends on a stable order to rank.
+	QueryLivePeerRelationships(ctx context.Context, localInstanceID uuid.UUID) ([]PeerRelationship, error)
 	// Matchup candidate selection (SPEC §9: "two performers side by side, who do you
 	// prefer, one click, next matchup").
 	// Draw a pool of performers eligible to appear in a matchup.
@@ -1139,6 +1393,14 @@ type Querier interface {
 	// The optional narrowing to one contributor's work, keyed on who categorized
 	// the image last: the fast answer to "what has this user touched?"
 	QueryUnorganizedImages(ctx context.Context, arg QueryUnorganizedImagesParams) ([]QueryUnorganizedImagesRow, error)
+	// §7.18.2's alert. Idempotent per open alert for a scene: the partial unique index
+	// refuses a second OPEN alert, so a check that runs on a timer and finds the same
+	// endangered scene does not create a queue of duplicates.
+	//
+	// ON CONFLICT updates the count and severity rather than doing nothing: the count
+	// is the evidence an operator reads, and a second observation of a WORSE state
+	// must be recorded or the alert understates the risk.
+	RaisePreservationAlert(ctx context.Context, arg RaisePreservationAlertParams) (PreservationAlert, error)
 	ReassignPerformerAliases(ctx context.Context, arg ReassignPerformerAliasesParams) error
 	ReassignPerformerFavorites(ctx context.Context, arg ReassignPerformerFavoritesParams) error
 	ReassignStudioFavorites(ctx context.Context, arg ReassignStudioFavoritesParams) error
@@ -1156,6 +1418,20 @@ type Querier interface {
 	// and that is exactly what SetContentViewingOptIn needs to do for a user
 	// opting in before they are eligible.
 	RecomputeUserTrustTotals(ctx context.Context, userID uuid.UUID) (UserTrust, error)
+	// Storage allocation queries. Phase 4 Step 6 (SPEC §7.18.3).
+	//
+	// §7.18.3 keeps an allocation log "so operators can audit and tune what was
+	// placed and why", so these are the two reads that make tuning possible: the
+	// per-instance audit, and the score-ranked placement list.
+	// One placement, with its breakdown and the reason for it.
+	//
+	// NOT an upsert: a scene is placed once, and a second placement of the same scene
+	// on the same instance would be two rows describing one fact. The (scene,
+	// instance) pair is therefore unique below, so a retry of the scheduler's write
+	// updates the existing row rather than inflating the log -- and the score is
+	// overwritten with it, because the score is a property of the placement as
+	// recorded, not a history of what the scheduler once thought.
+	RecordAllocation(ctx context.Context, arg RecordAllocationParams) (StorageAllocation, error)
 	// No ON CONFLICT: elo_votes has no natural key beyond its own id, and a
 	// duplicate matchup is a legitimate thing for a user to do (they may change
 	// their mind about the same pair). Deduplicating identical votes would discard
@@ -1170,6 +1446,26 @@ type Querier interface {
 	// silently recompute it on every replay, which is exactly the retroactive
 	// re-weighting the column exists to prevent.
 	RecordEloVote(ctx context.Context, arg RecordEloVoteParams) (EloVote, error)
+	// Content plane queries: replicas, preservation policy, alerts. Phase 4 Step 5
+	// (SPEC §7.18.2, §7.3, §4.1).
+	//
+	// §4.1's precedence rule is the one that shapes this file: a per-entity override
+	// ALWAYS beats the instance default. So the policy read is ONE query that returns
+	// the EFFECTIVE value with the override already applied -- not a "get the
+	// instance row, then look for an override" pair a caller could consult in either
+	// order. A precedence rule that depends on lookup order is a precedence rule
+	// somebody will eventually get wrong.
+	// Register that an instance hosts a scene. Upsert, because a re-hosted replica is
+	// the SAME (scene, host) row with new hashes: §7.18.2's repair re-downloads into
+	// the same slot, and a second row would make "how many replicas exist" a question
+	// with two answers.
+	//
+	// verified_ok is deliberately NOT reset to FALSE here. The last verification
+	// result belongs to the replica's CONTENT, and a new upload has not been verified
+	// -- but it also has not been found absent, and defaulting it FALSE would fire a
+	// preservation alert for every repaired replica. last_verified_at stays NULL, which
+	// is how "never verified" is expressed (see migration 100's note on the pair).
+	RecordReplica(ctx context.Context, arg RecordReplicaParams) (ContentReplica, error)
 	// ON CONFLICT DO NOTHING makes a retried or duplicated event a no-op rather
 	// than a silent double increment. The matching partial state is a real
 	// concern: an edit can be applied twice by a retried request, and without this
@@ -1178,6 +1474,10 @@ type Querier interface {
 	// Returning the row means a duplicate insert reports no rows, which the
 	// service treats as "already recorded" rather than as an error.
 	RecordTrustEvent(ctx context.Context, arg RecordTrustEventParams) (TrustEvent, error)
+	// The result of a random challenge (§7.18.2). The next challenge is DERIVED from
+	// last_verified_at by the verifier, not stored, so it cannot be predicted from the
+	// row -- which is what keeps the challenge random.
+	RecordVerification(ctx context.Context, arg RecordVerificationParams) (ContentReplica, error)
 	// Releasing a claim. Restricted to the claimer's own rows by the WHERE, so one
 	// curator cannot release another's work.
 	ReleaseAuthoredQuestItem(ctx context.Context, arg ReleaseAuthoredQuestItemParams) (AuthoredQuestItem, error)
@@ -1197,6 +1497,18 @@ type Querier interface {
 	// candidates at the same time is a real race, and last-write-wins would silently
 	// discard one person's work.
 	ResolveIdentificationQuery(ctx context.Context, arg ResolveIdentificationQueryParams) (IdentificationQuery, error)
+	// Idempotent: an already-resolved alert stays resolved at its FIRST resolution
+	// time, for the same reason RevokeAttestation is idempotent. Returning the row
+	// count lets the caller tell "resolved" from "was already resolved".
+	ResolvePreservationAlert(ctx context.Context, sceneID uuid.UUID) (int64, error)
+	// Idempotent, for the same reason peer_relationships.RevokePeerRelationship is:
+	// the first withdrawal time is the audit fact and a retry must not move it.
+	RevokeAttestation(ctx context.Context, id uuid.UUID) (ReputationAttestation, error)
+	// Idempotent, and deliberately NOT `revoked_at = now()` unconditionally: a second
+	// revocation must not move the timestamp, because "when did we stop peering with
+	// this instance" is an audit question and re-revoking must not be able to answer
+	// it twice. The COALESCE keeps the FIRST revocation time.
+	RevokePeerRelationship(ctx context.Context, id uuid.UUID) (PeerRelationship, error)
 	// Replaces the hash. The OLD secret stops working immediately, which is the point:
 	// a rotation is what a user does after suspecting a leak, and a rotation that
 	// left the old secret valid would give no protection at all.
@@ -1257,6 +1569,16 @@ type Querier interface {
 	SearchSiteDirectory(ctx context.Context, arg SearchSiteDirectoryParams) ([]SearchSiteDirectoryRow, error)
 	SearchStudios(ctx context.Context, arg SearchStudiosParams) ([]SearchStudiosRow, error)
 	SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error)
+	// §7.18.3: "Users may submit allocation preferences, which enter the scoring as
+	// an INPUT rather than an override." Upsert, so a user revising their weights
+	// replaces them -- accumulating rows would make a user's total influence grow
+	// with every edit, which is the override arriving through the back door.
+	SetAllocationPreference(ctx context.Context, arg SetAllocationPreferenceParams) (AllocationPreference, error)
+	// Upsert, because a policy is a stance that CHANGES rather than an event that is
+	// appended: "we used to weight instance A at 0.5 and now we reject it" is one
+	// current policy, not two. The rationale is overwritten with it, so the reason
+	// always matches the decision it explains.
+	SetAttestationPolicy(ctx context.Context, arg SetAttestationPolicyParams) (AttestationPolicy, error)
 	// The one user-writable field in this table (SPEC §6: high-trust users
 	// EXPLICITLY opt in to viewing content).
 	//
@@ -1276,6 +1598,18 @@ type Querier interface {
 	// every row rather than enabling them: NOT (key = ANY(NULL)) is NULL, not true
 	SetImageTypeGroupsEnabled(ctx context.Context, disabled []string) error
 	SetImageTypesEnabled(ctx context.Context, disabled []string) error
+	// The only way a change's state ever changes. Centralised so the transition
+	// TABLE below is the single place the legal order is stated: a caller cannot
+	// apply a change and skip the record of having applied it.
+	SetMetadataChangeState(ctx context.Context, arg SetMetadataChangeStateParams) (MetadataChange, error)
+	// Upsert: a policy is a current configuration, not a history of configurations.
+	// §7.3's "operators set global defaults" is a present-tense statement.
+	SetPreservationPolicy(ctx context.Context, arg SetPreservationPolicyParams) (PreservationPolicy, error)
+	// The receiver's own quorum rule. §7.18.1 makes it explicitly "a per-instance
+	// rule ... (e.g. three trusted peers confirm)": a constant in code would be a
+	// protocol decision disguised as an implementation detail, and §7.18.1's own
+	// "e.g." means the number is not fixed by the spec.
+	SetQuorumRule(ctx context.Context, arg SetQuorumRuleParams) (QuorumRule, error)
 	// Moderation. Not restricted to flagged->published: a review can be flagged
 	// directly by a moderator, and a status transition table in SQL would need a
 	// trigger to enforce and a migration every time a state is added.
@@ -1304,6 +1638,25 @@ type Querier interface {
 	// tombstones. redirect_to is the surviving tag for merged-away tags.
 	TagChangelog(ctx context.Context, arg TagChangelogParams) ([]TagChangelogRow, error)
 	TagCompletionInputs(ctx context.Context, id uuid.UUID) (TagCompletionInputsRow, error)
+	// The tally, trust-weighted: unweighted headcounts AND weighted totals, so the
+	// resolver can report both.
+	//
+	// §7.18.1 weighs resolution by trust, and a community vote counting a lapsed
+	// contributor equally with a high-trust user is a headcount, not a community
+	// vote. The weight is a column on the vote row, SNAPSHOTTED at cast time from
+	// the voter's attestation weight at this receiver (attestation.go's
+	// EffectiveWeight).
+	//
+	// Snapshotted rather than joined live, and that is a deliberate trade: a live
+	// join would silently re-weight every past ballot the instant a receiver changed
+	// its policy toward an attestor, so a dispute already decided would be decided
+	// differently on a re-read. The snapshot makes the tally stable and auditable;
+	// a dispute reopened after a policy change is re-voted, not re-scored.
+	TallyCommunityVotes(ctx context.Context, metadataChangeID uuid.UUID) (TallyCommunityVotesRow, error)
+	// The reputation input from §7.18.5. COALESCE to 0 rather than counting NULL: a
+	// user who has contributed nothing has contributed 0 bytes, and a NULL here would
+	// turn every reputation computation into a null check.
+	TotalStorageContributed(ctx context.Context) (int64, error)
 	// Records a successful contact. Separate from UpdateFederationPeer so a
 	// successful fetch cannot be confused with an operator edit, and so the
 	// updated_at churn of an edit does not look like liveness.
@@ -1381,6 +1734,18 @@ type Querier interface {
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) error
 	UpdateUserInviteTokenCount(ctx context.Context, arg UpdateUserInviteTokenCountParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	// Queries for personal nodes and anonymity levels (Phase 4 Step 8, SPEC §7.18.5).
+	// §7.18.5: "Users choose an anonymity level". An upsert because a user changes
+	// their level, and the row is a current setting rather than a history -- the
+	// moments are kept in level_changed_at and sharing_opted_in_at, which is enough to
+	// answer "when did they opt in" without keeping every intermediate level.
+	//
+	// content_sharing is a PARAMETER and not a column default: the default FALSE lives
+	// in the schema (so a row written by any writer is safe by default), and this
+	// query never supplies it unless the caller asked for sharing explicitly. A query
+	// that COALESCE'd it to FALSE would silently refuse an opt-in instead of
+	// recording one.
+	UpsertAnonymitySettings(ctx context.Context, arg UpsertAnonymitySettingsParams) (AnonymitySetting, error)
 	// Creates the row on first use, which is what makes a performer created AFTER
 	// the migration work without a separate backfill: the seeding INSERT covers
 	// performers that predate it, and this covers everyone after.
@@ -1406,7 +1771,28 @@ type Querier interface {
 	// updated_at moves on every write including a no-op one, so "when was this last
 	// touched" answers the question an operator actually asks.
 	UpsertSiteDetails(ctx context.Context, arg UpsertSiteDetailsParams) (SiteDetail, error)
+	// §7.18.5: "may contribute storage to the mesh for reputation".
+	//
+	// An upsert on (user_id, scene_id), which is why those two partial UNIQUE indexes
+	// exist. This is the GENERAL case (scene_id IS NULL), the other being the tied one
+	// below.
+	//
+	// $4 is a nullable uuid and is inserted as-is. The earlier version of this query
+	// wrote NULLIF($4, '00000000-...')::uuid to let a Go caller pass the zero uuid for
+	// "no scene", and sqlc generated the parameter as `Column4 interface{}` -- an
+	// untyped parameter that every caller then had to get right at runtime. Letting the
+	// caller pass a real NULL is both honest and typed.
+	//
+	// This upsert works BECAUSE the target index is NULLS NOT DISTINCT (see migration
+	// 102 for the measurement). Without it the ON CONFLICT below cannot match a NULL
+	// key, the DO UPDATE never runs, and every revision inserts another row.
+	UpsertStorageContribution(ctx context.Context, arg UpsertStorageContributionParams) (StorageContribution, error)
 	UpsertTasteVector(ctx context.Context, arg UpsertTasteVectorParams) (TasteVector, error)
+	// The scene-tied counterpart. A separate query rather than a UNION because
+	// Postgres cannot infer a partial index's predicate: ON CONFLICT needs the exact
+	// WHERE clause of the index it targets, and the two indexes differ only in that
+	// clause.
+	UpsertTiedStorageContribution(ctx context.Context, arg UpsertTiedStorageContributionParams) (StorageContribution, error)
 	// One vote. The composite primary key on the vote table is the rule: a second
 	// vote is a constraint violation rather than a silently doubled tally.
 	VoteForIdentificationCandidate(ctx context.Context, arg VoteForIdentificationCandidateParams) error

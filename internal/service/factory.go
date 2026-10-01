@@ -38,6 +38,7 @@ import (
 	"github.com/stashapp/stash-box/internal/service/identification"
 	"github.com/stashapp/stash-box/internal/service/image"
 	"github.com/stashapp/stash-box/internal/service/imagetype"
+	"github.com/stashapp/stash-box/internal/service/instance"
 	"github.com/stashapp/stash-box/internal/service/invite"
 	"github.com/stashapp/stash-box/internal/service/mod_audit"
 	"github.com/stashapp/stash-box/internal/service/notification"
@@ -288,6 +289,20 @@ func (f *Factory) Fingerprint() *fingerprint.Fingerprint {
 // package, where ValidateBaseURL and netResolver live together.
 func (f *Factory) Federation() *federation.Service {
 	return federation.NewService(queries.New(f.db), nil)
+}
+
+// Instance returns the instance-identity and peer-relationship service (Phase 4
+// Steps 1-2).
+//
+// One service covering both, because relationship rows reference instance rows
+// and splitting them would mean two accessors holding the same pool for what is
+// one small package.
+//
+// No resolver argument here, unlike Federation(): nothing in this package dials
+// anything. The write-time address guard belongs to the federation package, and a
+// second resolver here would be a second thing to keep in sync.
+func (f *Factory) Instance() *instance.Service {
+	return instance.NewService(queries.New(f.db))
 }
 
 // CropTemplates returns the shared crop template loader.

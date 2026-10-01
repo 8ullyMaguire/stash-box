@@ -5691,3 +5691,353 @@ approximately half the suite.
 predicate about the wrong thing.** It passed, correctly, for the subset it chose
 to look at; the flaw is in the choice, and nothing about the output would have
 revealed it.
+
+---
+
+## Session 44 — resync, one real C7 defect, and Phase 4 Step 1 (2026-10-01)
+
+### The local tree was 222 commits stale, and nothing about it said so
+
+`~/code-local/go/stash-box` was at `b3c3be98` while `origin/master` was at
+`15c8e0c5`: **222 behind, 48 ahead, and divergent** from the branch-split point
+`b6af8c80`. Both directions were the *same* work — this fork's own history
+rewritten by the rebase in session 43 — so the 48 "ahead" commits were not new
+work, they were pre-rebase copies of commits already upstream.
+
+Established before touching anything, because "behind" and "superseded" are
+different claims and only one of them justifies a reset:
+
+| Check | Result |
+|---|---|
+| Files in HEAD absent from `origin/master` | **0** |
+| Local commit subjects absent from `origin/master` | **0 of 48** |
+| Live sessions holding the tree (`/proc/*/cwd`) | none — the two Hermes processes on this box are this session and the gateway, both cwd elsewhere |
+
+**An untracked-file count of zero and a `git status` of empty are not evidence a
+tree is current**; they are evidence nobody is editing it. The three checks above
+are what distinguishes "stale" from "superseded", and only the third one is about
+processes. Backup ref `local-stale-2026-10-01` retains the old tip; reset was
+`--hard` to `origin/master`, not a rebase, because a rebase would have replayed 48
+commits whose content already exists upstream and produced 48 empty duplicates.
+
+Restored the `issue-fixes` branch afterwards: C4 and C5 had gone UNKNOWN purely
+because the local branch was missing, which is a **measurement gap reading as a
+verdict**. `UNSPECIFIED` about a branch you deleted is not the same as a
+violation.
+
+### C7 was FAIL at HEAD, and the second report was a false positive
+
+`gofmt -l` listed `internal/service/imagetype/vocabulary_for_integration_test.go`
+— a leading tab on a `require.Less` continuation and no final newline, both
+committed in `4e436d4f`. Fixed, and C7 went PASS.
+
+The instructive part is the **false positive in between**. After the fix,
+`gofmt -l` reported:
+
+    internal/service/performer/service.go:466:31: method must have no type parameters
+
+for `func (s *Performer) bm25Search[T any](...)` — which `go build` and `go vet`
+both accept. Cause: **`/usr/bin/gofmt` on this host is go1.22.2** (Arch `go-1.22`,
+from 2024-04) while the module auto-selects **go1.27.0** via GOTOOLCHAIN.
+Generic methods landed in 1.23, so the old parser cannot read them. With
+`"$(go env GOROOT)/bin/gofmt"` the whole tree is clean.
+
+*Every gate in this repo must use the toolchain the module selects, or it reports
+on a language version the code does not target — and a parse error reads as a
+code defect, which invites "fixing" working generics.* Recorded in the commit
+message, because the next person to hit it will hit `/usr/bin/gofmt` too.
+
+### Nine clauses, all green — measured with the database up
+
+| Clause | Before | After |
+|---|---|---|
+| C1–C3, C6 | PASS | PASS |
+| C4 narrow merged | UNKNOWN (branch missing) | PASS — 0 stranded |
+| C5 migrations coherent | UNKNOWN (branch missing) | PASS |
+| C6b integration suite | UNKNOWN (no database) | **PASS — 34 packages, `-tags=integration`** |
+| C7 build clean | **FAIL** (1 unformatted file) | PASS |
+
+**Phase 4 Step 1** then landed: `96_instance_identity.up.sql`, the `instances`
+table and `instance_taste_vectors`. 5 mutation specs, 5 killed.
+
+### Three things a session like this one keeps re-learning
+
+**1. The plan's stated premise can be wrong, and the plan is not evidence.**
+`docs/plans/feature-phase-4-federation-mesh.md` Step 1 says the dimension check
+"is not expressible as a CHECK because CHECK cannot call a jsonb function on a
+jsonb column safely across versions" and must therefore live in the service
+layer. Measured on 18.6: `jsonb_array_length` is IMMUTABLE (`provolatile = 'i'`)
+— which is *precisely* what makes it legal in a CHECK — and the constraint fires.
+Implementing the plan as written would have left every non-Go writer free to store
+a wrong-dimension vector. The plan was corrected in place, with the measurement
+quoted, because the next executor inherits the file and not this session's memory.
+
+**2. A constraint whose test passes on a sibling constraint's error is not
+covered.** Two of five mutants survived the first pass, both test defects:
+
+- *M2, positivity removed.* The fixture was `dims=0` with a 2-element vector,
+  which the **length** check rejects (`2 <> 0`) before positivity is evaluated.
+  The test asserted `require.Error` and passed with the constraint deleted —
+  passing for the wrong reason. Only `dims=0` with an **empty** vector (`len 0 =
+  dims 0` satisfies the length check) and any negative dims reach positivity at
+  all.
+- *M5, element type removed.* No test existed for it.
+
+The fix that makes both unfixable-by-accident: **name the constraints and assert
+the name.** `pgconn.PgError.ConstraintName` is the discriminator; SQLSTATE alone
+is not, since every CHECK returns 23514. Postgres auto-names unnamed table CHECKs
+positionally (`vec_check`, `vec_check1`) and that position moves when a constraint
+is inserted above it — so asserting an unnamed CHECK's name tests a different one
+as soon as anyone edits the file.
+
+**3. `docker exec` needs `-i` for a heredoc, and a silent no-op looks like a
+measurement.** The first CHECK-enforceability probe passed a heredoc to
+`sudo docker exec stashbox-pg-r074 psql ...` with no `-i` and reported nothing at
+all; the probe table did not exist. With `-i` it rejected the mismatched row on
+the first try. A probe that produces no output must be treated as "the probe did
+not run", never as "the probe found nothing".
+
+### Unrelated host breakage, observed and self-healed
+
+Mid-session `/dev/null` on this host became a **70-byte regular file** (mode
+`0600`, owned root), which broke any toolchain step that touches it (`go build`
+failed with `open /dev/null: permission denied`, and zsh's startup hook failed).
+udev restored the proper character device (`crw-rw-rw- 1,3`) about a minute later,
+with no intervention. Recorded because the symptom is indistinguishable from a
+broken build and the cause is nowhere near the code.
+
+---
+
+## Session 45 — Phase 4 Steps 3, 4, 5, and 6 (partial)
+
+Four steps of `feature-phase-4-federation-mesh`, each landing as its own commit
+with a mutation sweep behind it. Migrations 98 (attestations), 99 (changes),
+100 (replicas), 101 (allocations).
+
+**Commits:** `c9b2d1ea` Step 3, `ae2b70b3` Step 4, `e80a4c12` Step 5,
+`9e08d4dc` Step 6 part 1.
+
+### The pattern that repeated four times
+
+Every step's first mutation sweep returned survivors, and in every case the
+survivor was a **test weaker than intended**, not a working guard. Four shapes,
+all now in the skill:
+
+1. A count(DISTINCT) vs count(*) query is unobservable once a UNIQUE constraint
+   forbids duplicates → assert on the generated SQL.
+2. A query guard shadowed by a schema CHECK → assert the guard at source level.
+3. A total-order tiebreak survives if the fixture never makes the tiebreak field
+   REPEAT → the fixture must contain the collision.
+4. Each ladder rung tested with the lower rungs' inputs ABSENT is satisfied by a
+   REORDERED ladder → supply a decisive later input alongside a decisive earlier
+   one.
+
+Plus one new shape, from Step 6: a Go fail-closed guard MASKED a SQL default, so
+neither was observable. Two guards, same value, one hiding the other.
+
+### Two harness errors, both mine
+
+- A mutation sweep called `restore()` at the TOP of `run()`, overwriting the
+  mutation before the test ran. Its control run reported "SURVIVED" — the tell.
+  **A control that does not fail invalidates the sweep.**
+- A `.sql` mutation without `sqlc generate` between mutation and test scored four
+  FALSE survivors, and a mutation that could not COMPILE scored as a kill
+  (sqlc died, exit non-zero). Both report separately now: "NOT-A-KILL (build
+  error)".
+
+### Real defects the tests found
+
+- `EffectiveWeight` returned **1.0** for an attestation citing no supporting
+  events — the exact thing §7.17.2 forbids, in the function a caller sums over
+  without validating each input.
+- `LiveFor` permitted any decision that was not `reject`, so an unrecognised
+  decision string was honoured. Now an allow-list.
+- The resolution ladder scored an **absent timestamp as ancient** (0.01), so a
+  change with no recorded provenance date lost every conflict. Now 0.5, neutrally.
+- Migration 99's fork biconditional happily accepted
+  `(forked, diverged_from = own id)`. Needed its own constraint.
+- `COALESCE(jsonb, integer, 3)` does not type-check: `#>` returns jsonb and a
+  jsonb number is not an integer to Postgres. Needed `::int`.
+- `ScoreAllocation` read a weights map as a COMPLETE replacement, so a partial
+  override silently zeroed five of seven signals.
+
+### One-off that looked like a regression
+
+A full-suite run failed 7 packages with `relation "performers" already exists`.
+The packages passed in isolation and two subsequent full runs were clean: a
+`POSTGRES_NODROP=1` probe from an earlier step had left a database behind, and
+`pgDropAll` drops tables but the migrations then re-ran. Worth knowing the shape,
+because it reads as flakiness and is not.
+
+### Remaining
+
+Step 6's service half, then Steps 7 (onion-routed sync), 7b (cross-instance
+discovery), 8 (personal nodes), and the definition-of-done checklist — which
+includes the citation audit (`every § reference in the code comments resolves to
+a heading in SPEC.md`) and the two named tests:
+`TestTheSyncPayloadNeverContainsContentBytes` and
+`TestTheAllocationPrefersMoreCompleteMetadata` (the latter now exists).
+
+---
+
+## Session 46 — Phase 4 Steps 6, 7, 7b, 8, and the DoD audit
+
+The four remaining steps of `feature-phase-4-federation-mesh`, and the phase's
+definition-of-done audit. Steps 6–8 plus 7b, migrations 101 and 102.
+
+**Commits:** `64db3470` Step 6 part 2, `bbf9fe32` Steps 7 and 8, `5c5eb1b0` Step 7b
+and the audit, `b94b13c3` and `225cfc39` the plan doc.
+
+### Two decisions, recorded because they are decisions
+
+**§7.18.3's inversion is a TIEBREAK, not a second weighted term.** "More complete
+metadata is preferred" folded into the score as another term would be a rounding
+error — any large enough enjoyment difference outweighs it. As a tiebreak inside a
+0.20 band it does what the sentence says: among *equally enjoyable* content, the
+better-curated one is placed.
+
+And the band is sized by ARITHMETIC, not taste: for the tiebreak ever to fire, the
+less-complete candidate must outscore the more-complete one, so completion's weight
+must be smaller than the enjoyment deficit the band forgives. The first version was
+0.01 against a weight of 0.5 — which made it **unreachable**, and removing it,
+inverting it, and zeroing it all SURVIVED. The band is 0.20.
+
+**§7.18.2's promotion is applied in the queue builder, not left to the caller.**
+"Promoted to the top" is not "weighted highly": an endangered scene inside a scoring
+function competes, and a scene that competes can still lose to a marginally higher
+score — precisely the case the sentence exists to prevent. The integration test is
+built so a score-based promotion fails: the endangered scene scores lower.
+
+### Six real defects, each found by a test that failed first
+
+1. `EffectiveWeight` returned 1.0 for an attestation citing no events.
+2. `LiveFor` honoured any decision that was not `reject`.
+3. The resolution ladder scored an absent timestamp as ancient.
+4. **Postgres orders NaN ABOVE Infinity**, so `score = score` **accepts** NaN —
+   measured, not assumed. A NaN score compares false against everything in Go, so
+   the ranking stops being a total order with no error anywhere.
+5. **A unique index does not constrain NULL keys.** The index meant to deduplicate
+   general storage contributions did nothing AND its upsert inserted a second row
+   instead of updating — worse than no index, because the query appeared to work.
+   `NULLS NOT DISTINCT` is the fix.
+6. `internalHostnames` carries a bare `metadata`, so a peer advertising the
+   capability `metadata` was refused by a path-marker guard. The shared guard is
+   NOT weakened; a closed vocabulary is checked by membership instead — which is
+   also stricter, refusing a well-formed unfamiliar tag the pattern allowed.
+
+### The gate caught three false failures that were the gate's own fault
+
+All three decision tests reported FAILED on the first gate run. Cause: I wrote the
+named-test step without `-p 1`. The harness drops all tables on entry to every
+package, so parallel packages corrupt each other and `internal/api` lost its
+schema. The same command with `-p 1` passes 34/34.
+
+**A gate that omits `-p 1` does not report on the code — it reports on itself.**
+This is now written into the skill, because the failure reads exactly like three
+broken tests.
+
+The same step also reported "could not create a fresh database (permission?)" for
+what was actually migration 56 failing on missing ParadeDB extensions. The loop
+reported the wrong cause because the extensions were never created first.
+
+### A citation audit that fails on its own report
+
+`scripts/dod_audit.py` checks that every `§` reference in Phase 4's files resolves
+to a heading in SPEC.md. It found two real misattributions — code citing section
+numbers that exist only in the *original proposal*, attributing a claim to a
+document that does not make it.
+
+Then it failed on my own DoD note, which described the finding by its numbers. An
+audit that can fail on its own report is an audit people disable; reworded to
+describe rather than quote.
+
+It also distinguishes inherited failures: migration 92 is absent because it was
+deleted upstream in `418bc701`, and reporting that as this phase's gap makes the
+audit useless rather than strict.
+
+### Also here
+
+A pre-existing DATA RACE in `client_test.go`'s `testResolver`, which incremented a
+counter from `Broadcast`'s per-peer goroutines. Production was fine, but a red
+`-race` is why nobody runs `-race`. Fixed; the package is clean.
+
+The GOAL file had grown six stacked "STATUS AS OF" blocks. Collapsed to one, with
+the standing constraints restated.
+
+### Final state
+
+8/8 steps. 32 unit packages, 34 integration packages, race-clean on the concurrent
+package. Four mutation sweeps at zero survivors (6/8/17/18 for steps 3/4/6/7b/8 —
+26 for step 6). DoD audit passes.
+
+
+---
+
+## Session 47 — re-reading the sweeps found a claim I had overstated
+
+All eighteen background processes came back at once. Ten were gates and sweeps I had
+already acted on. But reading them as a batch rather than as a stream, one line did
+not match what I had told the user: **"zero survivors."**
+
+### The claim was wrong in a way worth correcting properly
+
+Steps 2, 3, 4 and 5 had reported survivors that were never individually retried.
+Saying the phase ended at zero survivors was true of the final state and misleading
+about the method — I had summed retries in my head rather than run them.
+
+So: five survivors re-run individually against corrected mutation specs.
+
+**Four were bad specs.** A17, P7, P10, R11, R13 — the guards were all correctly in
+place; my mutation had simply not matched the source text, or had matched text that
+was not the guard. Reading the guard before writing the mutant is the lesson, again.
+
+**One was a real gap.** `ListFederatingUsers` — step 8's query that keeps a fully
+anonymous user out of the federating list, which is the whole content of the level.
+Removing its filter left the suite green.
+
+The cause is the shape that has now appeared five times across this phase:
+
+```go
+// the test that "covered" it
+rows, err := dbtest.DB().Query(ctx,
+    `SELECT user_id, anonymity_level FROM anonymity_settings
+      WHERE anonymity_level <> 'anonymous' ORDER BY user_id`)
+```
+
+That is a hand-written **copy of the query**. Deleting the filter from the real query
+left the copy untouched. And the query had **no caller**, which is what made the
+survivor legitimate rather than a fixture accident — per the survivor rule the fix
+was to give it a caller, not to bolt on a source-text assertion.
+
+`FederatingUsers` now calls it, the test goes through the service, and the test also
+asserts that a **pseudonymous** user IS in the result. A test that passes because a
+query returned nothing has verified nothing, and the old version would have passed
+happily on an empty table.
+
+Three mutations die there now — filter removed, WRONG level excluded, no filter —
+where none did before.
+
+### The new test found a mutant I had left in the tree
+
+Its first run failed, and the failure was real: the S7 mutant from the original sweep
+was **still in the working tree**, because that sweep's `restore()` listed four paths
+and had mutated a fifth. `git status` was not empty and nothing had noticed, because
+the sweep's own closing green run says nothing about files it forgot to restore.
+
+**A sweep's restore must cover every file it mutated, and an empty `git status` is
+the only proof.**
+
+### Updated
+
+`docs/plans/feature-phase-4-federation-mesh.md` (`f83ed3d5`) — the sweep claim
+corrected, the survivor written down as a rule. Step 8's row is now 21 mutations.
+
+`185d165b` — the caller, the honest test, and the restore lesson in the commit body.
+
+Skill: the inline-SQL rule, and the restore-covers-everything rule, both now
+recorded as the fifth occurrence rather than as an anecdote.
+
+### State
+
+Gate re-running against `185d165b` before this is called done. Branch `master`,
+invariant `master..issue-fixes` = 0.
