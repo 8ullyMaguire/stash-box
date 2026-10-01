@@ -30,6 +30,13 @@ package models
 
 import "github.com/gofrs/uuid"
 
+// The enum's REASONING lives in graphql/schema/types/edit.graphql, as a comment on
+// VERIFY. That is deliberate and it cost one regeneration to find out: gqlgen does not
+// propagate a GraphQL enum's description into the generated Go, so hand-pasting the
+// comment into generated_models.go loses it the next time anyone runs the generator --
+// and SPEC 9.2 requires a clean `git status` after regenerating, so the paste has to
+// go. The schema is the one copy that survives.
+//
 // The enum VALUE lives in generated_models.go beside CREATE/MODIFY/DESTROY/MERGE,
 // because that is where AllOperationEnum and IsValid() live, and a constant declared
 // anywhere else would have to be added to those by hand — which is exactly the

@@ -6692,6 +6692,10 @@ union DraftData = SceneDraft | PerformerDraft
     MODIFY
     DESTROY
     MERGE
+    # A verified-unknown assertion (SPEC 7.24.1). An EDIT rather than a moderator field,
+    # which is the whole point: an assertion that skipped consensus would make "not
+    # publicly knowable" the cheapest XP-per-minute farm in the system.
+    VERIFY
 }
 
 enum VoteTypeEnum {

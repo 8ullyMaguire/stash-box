@@ -3352,10 +3352,7 @@ const (
 	OperationEnumModify  OperationEnum = "MODIFY"
 	OperationEnumDestroy OperationEnum = "DESTROY"
 	OperationEnumMerge   OperationEnum = "MERGE"
-	// Phase 3a (SPEC 7.24.1): a verified-unknown assertion is an EDIT, so it needs an
-	// operation of its own rather than a parallel write path. The constant and its
-	// payload live in verify_edit.go, beside the reasoning.
-	OperationEnumVerify OperationEnum = "VERIFY"
+	OperationEnumVerify  OperationEnum = "VERIFY"
 )
 
 var AllOperationEnum = []OperationEnum{
