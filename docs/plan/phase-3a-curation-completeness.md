@@ -9,6 +9,24 @@ started, with one exception noted at the end.
 
 ---
 
+> **MIGRATION NUMBERS: this phase's migrations start at 103, not 96.**
+>
+> The plan was written when `95_image_crops` was the newest migration. Phase 4
+> (federation mesh) then landed 96–102 on the same branch, so the six numbers the plan
+> assigns are taken. This phase's migrations are 103–108, in the plan's order:
+>
+> | Plan says | Actual | Adds |
+> |---|---|---|
+> | `96_field_verification_state` | **`103_field_verification_state`** | per-(entity, field) verified-unknown state |
+> | `97_expected_totals` | **`104_expected_totals`** | sourced expected totals |
+> | `98_lint_quest_definitions` | **`105_lint_quest_definitions`** | named detector registry |
+> | `99_fingerprint_corroboration` | **`106_fingerprint_corroboration`** | corroboration view |
+> | `100_bounty_pricing_audit` | **`107_bounty_pricing_audit`** | suggested-vs-final price |
+> | `101_completion_field_weights` | **`108_completion_field_weights`** | per-field marginal-gain weight |
+>
+> Everything else in the plan stands as written. The two non-negotiable schema rules
+> (96 nullable / 97 `source_id` NOT NULL) are unchanged and now apply to 103 and 104.
+
 ## Why this order
 
 Not by the paste's "impact ÷ effort" ranking. By dependency: every item below
