@@ -1333,6 +1333,21 @@ func (s *Edit) ApplyEdit(ctx context.Context, editID uuid.UUID, immediate bool) 
 
 	err = s.withTxn(func(tx *queries.Queries) error {
 		var applyer editApplyer
+
+		// A VERIFY edit is dispatched by OPERATION before the target-type switch,
+		// because it does not modify its target: it writes one assertion row. Routing
+		// it by target type instead would hand it to a processor whose job is diffing
+		// an entity payload, and a verify payload carries none -- which is the
+		// nil-dereference shape issue #729 already describes for operation mismatches.
+		//
+		// Checked first so it wins over the switch below even though it also has a
+		// target type. The two orders are mutually exclusive today, and putting VERIFY
+		// first means adding a case to either switch cannot silently change which
+		// processor a verify edit gets.
+		if operation.IsVerify() {
+			return Verify(ctx, tx, edit).apply()
+		}
+
 		switch targetType {
 		case models.TargetTypeEnumTag:
 			applyer = Tag(ctx, tx, edit)

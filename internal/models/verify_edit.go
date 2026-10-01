@@ -28,6 +28,8 @@ package models
 // rides in the ordinary edit comment where a reviewer can read it without any code
 // needing to parse it.
 
+import "github.com/gofrs/uuid"
+
 // The enum VALUE lives in generated_models.go beside CREATE/MODIFY/DESTROY/MERGE,
 // because that is where AllOperationEnum and IsValid() live, and a constant declared
 // anywhere else would have to be added to those by hand — which is exactly the
@@ -77,6 +79,46 @@ type VerifyEditData struct {
 	// and requiring one would push people to invent a URL, which is the fabrication
 	// §7.24.1 exists to stop.
 	SourceID *string `json:"source_id,omitempty"`
+}
+
+// VerifyEditInput is what a contributor submits to assert a verified-unknown.
+//
+// # EntityType is a string, and that is FORCED rather than chosen
+//
+// The type-theoretic version of this field is `completion.EntityType`, which would make
+// it impossible to submit an entity type the scorer does not know. That version does not
+// compile: completion imports queries, queries imports models, so models importing
+// completion closes an import cycle. The build says so in as many words:
+//
+//	imports .../internal/models from models.go
+//	imports .../internal/service/completion from verify_edit.go
+//	imports .../internal/queries from service.go: import cycle not allowed
+//
+// So the field is a string and validateVerifyEditInput checks it, BEFORE any row is
+// written -- an unknown entity type becomes a rejected request rather than a pending
+// edit that nobody can apply. One validation is the whole cost, and it lives in one
+// place rather than three.
+type VerifyEditInput struct {
+	// EntityType and EntityID say which entity's field is being asserted about.
+	EntityType string    `json:"entity_type"`
+	EntityID   uuid.UUID `json:"entity_id"`
+
+	// Field is the BARE field name ("birthdate"). The stored path
+	// "<entity_type>.<field>" is composed at the database boundary.
+	Field string `json:"field"`
+
+	// ReasonCode is from the closed vocabulary; an unrecognised one is refused rather
+	// than defaulted. See IsValidVerifyReasonCode.
+	ReasonCode string `json:"reason_code"`
+
+	// SourceID is optional provenance, and nil is the common case.
+	SourceID *string `json:"source_id,omitempty"`
+
+	// Comment rides in the ordinary edit comment, so a reviewer reads the contributor's
+	// reasoning as prose without any code needing to parse it. This is also where the
+	// "no XP for asserting one on an entity you just edited" evidence belongs, if the
+	// reviewer wants it.
+	Comment *string `json:"comment,omitempty"`
 }
 
 // The reason codes, spelled once.
