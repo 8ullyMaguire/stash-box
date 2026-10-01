@@ -19,28 +19,36 @@ started, with one exception noted at the end.
 > |---|---|---|
 > | `96_field_verification_state` | **`103_field_verification_state`** | per-(entity, field) verified-unknown state |
 > | `97_expected_totals` | **`105_expected_totals`** | sourced expected totals |
-> | `98_lint_quest_definitions` | **`106_lint_quest_definitions`** | named detector registry |
-> | `99_fingerprint_corroboration` | **`107_fingerprint_corroboration`** | corroboration view |
-> | `100_bounty_pricing_audit` | **`108_bounty_pricing_audit`** | suggested-vs-final price |
-> | `101_completion_field_weights` | **`109_completion_field_weights`** | per-field marginal-gain weight |
+> | `98_lint_quest_definitions` | **`106_lint_quest_definitions`** | named detector registry + findings |
+> | `99_fingerprint_corroboration` | **`108_fingerprint_demand`** | the demand table |
+> | `100_bounty_pricing_audit` | **`109_field_completion_tiers`** | diminishing returns + the pricing audit |
+> | `101_completion_field_weights` | *(not built)* | per-field marginal-gain weight |
 > | (7.24.16, specced later) | **`110_trust_held_points`** | bounty escrow, exempt from decay |
 > | *not in the plan* | **`104_widen_edit_operation`** | so `edits.operation` can hold VERIFY |
+> | *not in the plan* | **`107_fingerprint_corroboration`** | a DOCUMENTED NO-OP — see below |
 >
-> **CORRECTED 2026-10-01.** This table previously assigned 104 to
-> `expected_totals`, and 104 was taken by `104_widen_edit_operation` -- the migration
-> that exists so a VERIFY edit can BE an edit, which is 7.24.1's own precondition and
-> was landed first. A table that names an uncreatable file is worse than no table, so the
-> allocation is shifted by one from 104 onward and 7.24.16's `held_points` is added at
-> 110.
+> **CORRECTED TWICE, 2026-10-01.** First: this table assigned 104 to `expected_totals`,
+> and 104 was taken by `104_widen_edit_operation` — the migration that exists so a VERIFY
+> edit can BE an edit, which is 7.24.1's own precondition and was landed first. A table that
+> names an uncreatable file is worse than no table, so the allocation shifts by one.
 >
-> Two numbers here are NOT the plan's, and both are load-bearing. `104` is not in the
-> plan at all: it is 7.24.1's own dependency, discovered while building the consensus
-> path. And `110` belongs to 7.24.16, which was specced after this table was first
-> written. Recording the arithmetic as it stands beats renumbering quietly, because the
-> harness replays every migration in order on entry to any integration package and a
-> collision is not a compile error but a schema that silently differs from what later
-> branches receive.
+> Second: the fingerprint pair did not land where planned, and the reason is a tooling
+> constraint rather than a preference. **sqlc parses migrations in LEXICAL filename order
+> while golang-migrate RUNS them numerically**, so `107_` sorted before `34_fingerprints` and
+> sqlc modelled `scene_fingerprints` in its pre-34 shape — no `fingerprint_id`, no
+> `fingerprints` table. Four view designs were tried and all four failed one tool or the
+> other; the fifth (a TABLE) satisfied both. **`107_fingerprint_corroboration` is therefore a
+> documented no-op whose only content is why `108` has to exist**, so the next person does
+> not spend the cycle rediscovering it. Full reasoning is in the file.
 >
+> `101_completion_field_weights` is the one plan row still unbuilt, and it is deliberately
+> NOT renumbered around: §7.24.2's expected totals (105) and §7.24.3's diminishing returns
+> (109) both read the completion scorer, and the weights decide what each field is worth —
+> so building them before the weights are settled would mean computing against a curve
+> nobody has agreed to. The weights are 7.24.16-adjacent policy, and §7.24.16 is specced and
+> planned but not built.
+
+
 > Everything else in the plan stands as written. The two non-negotiable schema rules
 > (96 nullable / 97 `source_id` NOT NULL) are unchanged and now apply to 103 and 105.
 

@@ -162,6 +162,15 @@ type AuthoredQuestItem struct {
 	CreatedAt  time.Time     `db:"created_at" json:"created_at"`
 }
 
+type BountyPricingAudit struct {
+	ID             uuid.UUID          `db:"id" json:"id"`
+	QuestID        uuid.UUID          `db:"quest_id" json:"quest_id"`
+	SuggestedPrice int                `db:"suggested_price" json:"suggested_price"`
+	FinalPrice     int                `db:"final_price" json:"final_price"`
+	AuthoredBy     uuid.UUID          `db:"authored_by" json:"authored_by"`
+	CreatedAt      pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
 type Collage struct {
 	ID                uuid.UUID   `db:"id" json:"id"`
 	SceneID           uuid.UUID   `db:"scene_id" json:"scene_id"`
@@ -284,6 +293,17 @@ type FederationPeer struct {
 	Enabled     bool               `db:"enabled" json:"enabled"`
 	LastSeenAt  pgtype.Timestamptz `db:"last_seen_at" json:"last_seen_at"`
 	CreatedAt   pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type FieldCompletionTier struct {
+	ID          uuid.UUID          `db:"id" json:"id"`
+	EntityType  string             `db:"entity_type" json:"entity_type"`
+	EntityID    uuid.UUID          `db:"entity_id" json:"entity_id"`
+	Field       string             `db:"field" json:"field"`
+	Completions int                `db:"completions" json:"completions"`
+	Tier        int                `db:"tier" json:"tier"`
+	LastCurator uuid.NullUUID      `db:"last_curator" json:"last_curator"`
 	UpdatedAt   pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 

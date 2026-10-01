@@ -218,6 +218,19 @@ type Querier interface {
 	// deliberately never stored. These are the AUTHORED ones: a quest a person
 	// promised, carrying a bounty a generator must not be able to manufacture.
 	CreateAuthoredQuest(ctx context.Context, arg CreateAuthoredQuestParams) (AuthoredQuest, error)
+	//
+	// Records the formula's suggestion AND what was actually offered, in one row.
+	//
+	// Both numbers, and that is the feature: §7.24.3's re-route is that an author "may
+	// override" the suggestion, so the interesting fact is not the price but the DISTANCE
+	// between what the formula said and what a person decided. A table that stored only the
+	// final price would make every override invisible, and an override nobody can see is an
+	// override nobody can review.
+	//
+	// final_price is what the curator was shown and is therefore what award.go pays -- it
+	// refuses to re-read the bounty at payment time, so this row is the historical truth rather
+	// than a cache of it.
+	CreateBountyPricingAudit(ctx context.Context, arg CreateBountyPricingAuditParams) (BountyPricingAudit, error)
 	// Creates the collage row. source_duration_ms is the duration the sampler
 	// believed; the scene's current duration is read by the caller and stored
 	// alongside it so a stale collage is diagnosable rather than merely wrong-looking.
@@ -660,6 +673,22 @@ type Querier interface {
 	// Scoped by AGE as well as by the cutoff so it cannot strand a recent claim
 	// because the batch ran slowly.
 	ExpireStaleQuestClaims(ctx context.Context, dollar_1 interface{}) ([]AuthoredQuestItem, error)
+	// Diminishing returns per (entity, field) and the bounty pricing audit (SPEC §7.24.3).
+	//
+	// COALESCE, and that is the load-bearing word. A field nobody has completed has NO ROW, and
+	// an unfilled field is zero completions -- the ordinary, overwhelmingly common case. Without
+	// the coalesce this returns ErrNoRows for every virgin field, and every caller has to treat
+	// "no history" as an error, which is a distinction with no content: a field with no
+	// completions and a field whose row is missing mean exactly the same thing.
+	//
+	// Read this as "how many people have done this", never as "does this field have a row".
+	// The ::int CAST is load-bearing, and it is there because of what COALESCE does to a type.
+	// coalesce(int, 0) is still an int, but sqlc widens a COALESCE over a subquery to
+	// interface{} (measured: "cannot convert n (variable of type interface{}) to type int"),
+	// because a subquery's nullability is not something it can prove. Casting in SQL keeps the
+	// generated Go type concrete, which is better than an asInt() helper at every call site --
+	// and this query has exactly one.
+	FieldCompletions(ctx context.Context, arg FieldCompletionsParams) (int, error)
 	// The quest board. Active quests only, because an expired quest is not a quest
 	// anybody acts on, and the count of expired ones grows forever.
 	//
@@ -834,6 +863,7 @@ type Querier interface {
 	// The receiver's own policy toward one attestor. Returns no row when none exists,
 	// which the service turns into ErrNoPolicy — never into an implicit accept.
 	GetAttestationPolicy(ctx context.Context, arg GetAttestationPolicyParams) (AttestationPolicy, error)
+	GetBountyPricingAudit(ctx context.Context, questID uuid.UUID) (BountyPricingAudit, error)
 	GetChildStudios(ctx context.Context, parentStudioID uuid.NullUUID) ([]Studio, error)
 	GetCollageForScene(ctx context.Context, sceneID uuid.UUID) (Collage, error)
 	GetEditComments(ctx context.Context, editID uuid.UUID) ([]EditComment, error)
@@ -901,6 +931,10 @@ type Querier interface {
 	// a peer by the instance id it declares, so an unknown instance is rejected
 	// rather than silently recorded against nobody.
 	GetFederationPeerByInstanceId(ctx context.Context, instanceID string) (FederationPeer, error)
+	//
+	// For the audit question "what tier is this field at, and has it been paid down?" -- the
+	// question a moderator asks when a curator's payout looks wrong.
+	GetFieldCompletionTier(ctx context.Context, arg GetFieldCompletionTierParams) (FieldCompletionTier, error)
 	GetFieldVerification(ctx context.Context, arg GetFieldVerificationParams) (FieldVerificationState, error)
 	GetFieldVerificationRevocation(ctx context.Context, verificationID uuid.UUID) (FieldVerificationRevocation, error)
 	GetFingerprint(ctx context.Context, arg GetFingerprintParams) (Fingerprint, error)
@@ -1123,6 +1157,11 @@ type Querier interface {
 	// "is this instance minting attestations for users it does not host". Revoked
 	// rows included, for the same audit reason as GetAttestation.
 	ListAttestationsByAttestor(ctx context.Context, attestingInstanceID uuid.UUID) ([]ReputationAttestation, error)
+	//
+	// "What has this curator been pricing?" -- the review question, and the one that catches
+	// an author who overrides every suggestion upward. Ordered newest first because the
+	// question is about a recent pattern.
+	ListBountyPricingByAuthor(ctx context.Context, authoredBy uuid.UUID) ([]ListBountyPricingByAuthorRow, error)
 	// The frames of a collage, in playback order.
 	//
 	// The read path for rendering, covered by a partial index on
@@ -1248,6 +1287,14 @@ type Querier interface {
 	// The partial index on status='open' covers exactly this, so the filter is not
 	// costing a scan of solved and abandoned queries.
 	ListOpenIdentificationQueries(ctx context.Context, limit int32) ([]IdentificationQuery, error)
+	//
+	// "Which fields on this entity are already well covered?" -- the authoring surface's reason
+	// to suggest a LOW price, and the reason a curator is told before they claim a quest that
+	// the bounty is smaller than it looks.
+	//
+	// Ordered by tier descending so the most-covered field is first: it is the one most likely
+	// to be a bad quest to author.
+	ListPaidDownFields(ctx context.Context, arg ListPaidDownFieldsParams) ([]FieldCompletionTier, error)
 	// The quorum queue: changes awaiting confirmation, oldest first so a starved
 	// change cannot be overtaken indefinitely by a flood of newer ones.
 	ListPendingMetadataChanges(ctx context.Context) ([]MetadataChange, error)
@@ -1566,6 +1613,31 @@ type Querier interface {
 	// silently recompute it on every replay, which is exactly the retroactive
 	// re-weighting the column exists to prevent.
 	RecordEloVote(ctx context.Context, arg RecordEloVoteParams) (EloVote, error)
+	//
+	// THE GATE, IN THE ON CONFLICT CLAUSE. completions is advanced ONLY when this curator has
+	// not completed this field before:
+	//
+	//     DO UPDATE SET completions = t.completions + 1, tier = ..., updated_at = now()
+	//      WHERE t.last_curator <> $5
+	//
+	// Without that WHERE, counting completions instead of contributors means one person
+	// completes the same field from two accounts -- or re-fills it after an edit is reverted --
+	// and walks the curve to the zero tier, which defeats the entire mechanism. The guard is on
+	// the UPDATE rather than in Go because it has to be atomic with the increment: a read-then-
+	// write in the service would let two concurrent claims by the same curator both pass the
+	// check.
+	//
+	// A repeat completion by the same curator therefore returns the row UNCHANGED (tier
+	// unchanged), and the caller awards nothing. That is the behaviour, not an error: a curator
+	// who legitimately re-supplies a reverted field did the work, and the answer is that the
+	// field's bounty has already been paid down.
+	//
+	// last_curator is a convenience column rather than a join to trust_events: the question is
+	// "has THIS curator done this field", and storing the answer is a constant-time read. It
+	// only tracks the most recent curator, which is sufficient BECAUSE the WHERE clause refuses
+	// the increment whenever the stored curator matches -- so the column is not a history, it is
+	// the guard.
+	RecordFieldCompletion(ctx context.Context, arg RecordFieldCompletionParams) (FieldCompletionTier, error)
 	// Content plane queries: replicas, preservation policy, alerts. Phase 4 Step 5
 	// (SPEC §7.18.2, §7.3, §4.1).
 	//
