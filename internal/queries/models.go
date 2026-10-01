@@ -111,6 +111,16 @@ func (ns NullNotificationType) Value() (driver.Value, error) {
 	return string(ns.NotificationType), nil
 }
 
+type AttestationPolicy struct {
+	ID                 uuid.UUID          `db:"id" json:"id"`
+	ReceiverInstanceID uuid.UUID          `db:"receiver_instance_id" json:"receiver_instance_id"`
+	AttestorInstanceID uuid.UUID          `db:"attestor_instance_id" json:"attestor_instance_id"`
+	Decision           string             `db:"decision" json:"decision"`
+	Weight             pgtype.Float8      `db:"weight" json:"weight"`
+	Rationale          string             `db:"rationale" json:"rationale"`
+	UpdatedAt          pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
 type AuthoredQuest struct {
 	ID           uuid.UUID     `db:"id" json:"id"`
 	EntityType   string        `db:"entity_type" json:"entity_type"`
@@ -480,6 +490,19 @@ type PerformerUrl struct {
 	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
 	Url         string    `db:"url" json:"url"`
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
+}
+
+type ReputationAttestation struct {
+	ID                  uuid.UUID          `db:"id" json:"id"`
+	AttestingInstanceID uuid.UUID          `db:"attesting_instance_id" json:"attesting_instance_id"`
+	SubjectUserID       uuid.UUID          `db:"subject_user_id" json:"subject_user_id"`
+	SubjectInstanceID   uuid.UUID          `db:"subject_instance_id" json:"subject_instance_id"`
+	Claim               json.RawMessage    `db:"claim" json:"claim"`
+	SupportingEventIds  []int64            `db:"supporting_event_ids" json:"supporting_event_ids"`
+	IssuedAt            pgtype.Timestamptz `db:"issued_at" json:"issued_at"`
+	ExpiresAt           pgtype.Timestamptz `db:"expires_at" json:"expires_at"`
+	Signature           string             `db:"signature" json:"signature"`
+	RevokedAt           pgtype.Timestamptz `db:"revoked_at" json:"revoked_at"`
 }
 
 type Review struct {

@@ -168,6 +168,17 @@ type Querier interface {
 	// How many are still pending for an endpoint. Shown on the settings page so a user
 	// can see their queue is backing up BEFORE deliveries start failing.
 	CountWebhookDeliveries(ctx context.Context, endpointID uuid.UUID) (int, error)
+	// Reputation attestation and per-receiver policy queries. Phase 4 Step 3
+	// (SPEC §7.17.2).
+	//
+	// §7.17.2 is explicit that honouring is "policy, per-receiver, and never
+	// automatic", so every read here is scoped by a receiver and there is no query
+	// that returns "all attestations we honour". A query that did would make the
+	// default visible in the shape of the answer.
+	// The claim and the rows to re-derive it, together. §7.17.2 forbids storing the
+	// level without the events: a receiver that keeps only the claim has adopted a
+	// second source of truth it cannot audit.
+	CreateAttestation(ctx context.Context, arg CreateAttestationParams) (ReputationAttestation, error)
 	// Authored quests, bounties and claiming (SPEC §7.7).
 	//
 	// GENERATED quests (internal/service/quest) are a pure function of the archive and
@@ -376,6 +387,11 @@ type Querier interface {
 	// Webhook queries (SPEC §7.11, phase 3 step 3).
 	CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEndpointParams) (WebhookEndpoint, error)
 	DeleteAllSceneFingerprintSubmissions(ctx context.Context, arg DeleteAllSceneFingerprintSubmissionsParams) (int64, error)
+	// Removing a stance is NOT the same as rejecting: with no policy the attestor is
+	// simply not honoured (ErrNoPolicy), which is indistinguishable in effect from
+	// rejection but is a different recorded fact. Retained because an operator should
+	// reject on purpose rather than by deletion.
+	DeleteAttestationPolicy(ctx context.Context, arg DeleteAttestationPolicyParams) error
 	DeleteAuthoredQuest(ctx context.Context, id uuid.UUID) error
 	// Removing a collage. The snapshots it referenced are NOT deleted: the FK is ON
 	// DELETE SET NULL, so they return to the unassigned pool and a later generation can
@@ -634,6 +650,13 @@ type Querier interface {
 	// Every rollup row. Used when a threshold changes and every level must be
 	// recomputed (see RebuildLevels in internal/service/trust).
 	GetAllUserTrust(ctx context.Context) ([]UserTrust, error)
+	// Includes revoked and expired rows. This is the audit read: a receiver must be
+	// able to see a WITHDRAWN claim beside the live one, or a revocation is invisible
+	// to the very review that would catch a lying attestor.
+	GetAttestation(ctx context.Context, id uuid.UUID) (ReputationAttestation, error)
+	// The receiver's own policy toward one attestor. Returns no row when none exists,
+	// which the service turns into ErrNoPolicy — never into an implicit accept.
+	GetAttestationPolicy(ctx context.Context, arg GetAttestationPolicyParams) (AttestationPolicy, error)
 	GetChildStudios(ctx context.Context, parentStudioID uuid.NullUUID) ([]Studio, error)
 	GetCollageForScene(ctx context.Context, sceneID uuid.UUID) (Collage, error)
 	GetEditComments(ctx context.Context, editID uuid.UUID) ([]EditComment, error)
@@ -688,6 +711,18 @@ type Querier interface {
 	GetImageTypesByTarget(ctx context.Context, target string) ([]ImageType, error)
 	// Gets current images for target entity and merges with edit's added_images/removed_images
 	GetImagesForEdit(ctx context.Context, id uuid.UUID) ([]Image, error)
+	// "What does the mesh believe about this user", and the only read a receiver's
+	// honouring decision is made against.
+	//
+	// Filters revoked_at IS NULL but NOT expires_at: an expired attestation is still
+	// a stored claim, and whether to honour it is the reader's call at the moment it
+	// is read. Folding expiry in here would make "lapsed" and "withdrawn" the same
+	// observation, which is the distinction §7.17.2's steward arbitration needs.
+	//
+	// Ordered newest first so a replacement supersedes its predecessor even where two
+	// rows exist (which the partial unique index permits only for an expired-but-
+	// unrevoked predecessor — see migration 98's note on that known limit).
+	GetLiveAttestationForSubject(ctx context.Context, arg GetLiveAttestationForSubjectParams) (ReputationAttestation, error)
 	// Gets current performers for target entity and merges with edit's added_performers/removed_performers
 	GetMergedPerformersForEdit(ctx context.Context, id uuid.UUID) ([]GetMergedPerformersForEditRow, error)
 	// Gets current aliases for target studio entity and merges with edit's added_aliases/removed_aliases
@@ -832,6 +867,13 @@ type Querier interface {
 	HasVotedForCandidate(ctx context.Context, arg HasVotedForCandidateParams) (bool, error)
 	InviteKeyUsed(ctx context.Context, id uuid.UUID) (*int, error)
 	IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
+	// Every stance this receiver has taken, for the operator surface that makes an
+	// unauthenticated attestation chain visible rather than silent.
+	ListAttestationPolicies(ctx context.Context, receiverInstanceID uuid.UUID) ([]AttestationPolicy, error)
+	// The sybil audit: everything one instance has claimed, for an operator asking
+	// "is this instance minting attestations for users it does not host". Revoked
+	// rows included, for the same audit reason as GetAttestation.
+	ListAttestationsByAttestor(ctx context.Context, attestingInstanceID uuid.UUID) ([]ReputationAttestation, error)
 	// The frames of a collage, in playback order.
 	//
 	// The read path for rendering, covered by a partial index on
@@ -1216,6 +1258,9 @@ type Querier interface {
 	// candidates at the same time is a real race, and last-write-wins would silently
 	// discard one person's work.
 	ResolveIdentificationQuery(ctx context.Context, arg ResolveIdentificationQueryParams) (IdentificationQuery, error)
+	// Idempotent, for the same reason peer_relationships.RevokePeerRelationship is:
+	// the first withdrawal time is the audit fact and a retry must not move it.
+	RevokeAttestation(ctx context.Context, id uuid.UUID) (ReputationAttestation, error)
 	// Idempotent, and deliberately NOT `revoked_at = now()` unconditionally: a second
 	// revocation must not move the timestamp, because "when did we stop peering with
 	// this instance" is an audit question and re-revoking must not be able to answer
@@ -1281,6 +1326,11 @@ type Querier interface {
 	SearchSiteDirectory(ctx context.Context, arg SearchSiteDirectoryParams) ([]SearchSiteDirectoryRow, error)
 	SearchStudios(ctx context.Context, arg SearchStudiosParams) ([]SearchStudiosRow, error)
 	SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error)
+	// Upsert, because a policy is a stance that CHANGES rather than an event that is
+	// appended: "we used to weight instance A at 0.5 and now we reject it" is one
+	// current policy, not two. The rationale is overwritten with it, so the reason
+	// always matches the decision it explains.
+	SetAttestationPolicy(ctx context.Context, arg SetAttestationPolicyParams) (AttestationPolicy, error)
 	// The one user-writable field in this table (SPEC §6: high-trust users
 	// EXPLICITLY opt in to viewing content).
 	//
