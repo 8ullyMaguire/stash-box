@@ -23,14 +23,36 @@ package completion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/stashapp/stash-box/internal/queries"
 )
+
+// nullUUIDFrom converts an optional source id for the queries boundary.
+//
+// Written as a function rather than inlined because the obvious inline form
+//
+//	uuid.NullUUID{UUID: *sourceID, Valid: sourceID != nil}
+//
+// dereferences sourceID BEFORE the nil check runs, so passing nil -- which is the
+// COMMON case, since "I looked and there is nothing" is a legitimate assertion with no
+// source -- panics. It panicked in the first integration test, which is the only place
+// a nil sourceID exists.
+//
+// A source id is optional by design: 7.24.1's assertions are "I looked and there is
+// nothing", and requiring a URL would push people to invent one.
+func nullUUIDFrom(id *uuid.UUID) uuid.NullUUID {
+	if id == nil {
+		return uuid.NullUUID{}
+	}
+	return uuid.NullUUID{UUID: *id, Valid: true}
+}
 
 // timestamptzToTime unwraps the nullable timestamp at the queries boundary.
 //
@@ -230,7 +252,7 @@ func (s *Service) AssertVerifiedUnknown(
 		Field:      storedField(entityType, field),
 		ReasonCode: string(reason),
 		AssertedBy: assertedBy,
-		SourceID:   uuid.NullUUID{UUID: *sourceID, Valid: sourceID != nil},
+		SourceID:   nullUUIDFrom(sourceID),
 	})
 	if err != nil {
 		return Verification{}, err
@@ -243,21 +265,56 @@ func (s *Service) AssertVerifiedUnknown(
 	}, nil
 }
 
-// RevokeVerifiedUnknown withdraws an assertion.
+// ErrNoAssertionToRevoke is returned when a consensus rejection arrives for a
+// (entity, field) that has no live assertion.
 //
-// Idempotent by way of ON CONFLICT DO NOTHING in the query, so applying the same
-// consensus rejection twice does not error. A revocation that failed on the second
-// attempt would make a retried edit-apply non-idempotent, and "apply is idempotent"
-// is a property the edit path depends on.
-func (s *Service) RevokeVerifiedUnknown(ctx context.Context, verificationID, revokedBy uuid.UUID) error {
-	rid, err := uuid.NewV7()
+// A sentinel rather than a bare error because the caller needs to tell "nothing to
+// revoke" from "the revocation failed": the first is a normal outcome of a redelivered
+// queue message and the second is an incident.
+var ErrNoAssertionToRevoke = errors.New("no live assertion for that entity and field")
+
+// RevokeVerifiedUnknown withdraws the live assertion about one (entity, field).
+//
+// KEYED ON (entity, field), NOT on the assertion's id, and that is the whole reason
+// this method exists rather than a direct call to the query.
+//
+// A consensus rejection knows what was rejected -- "the assertion about this
+// performer's birthdate" -- and not the row id, which was minted when the edit was
+// applied and is not carried in the rejection's payload. Keyed on the id, every caller
+// would have to look the id up first, and the first version of this method took an id
+// directly, which made the integration test fail with a foreign-key violation because
+// it naturally passed a fresh UUID. That is the API being wrong, not the test.
+//
+// The lookup uses GetFieldVerification, which already excludes revoked rows, so a
+// second call finds nothing and returns ErrNoAssertionToRevoke -- the idempotence is
+// in the LOOKUP rather than in a conflict clause, and it works for a reason that
+// carries over if the storage changes.
+func (s *Service) RevokeVerifiedUnknown(
+	ctx context.Context,
+	entityType EntityType,
+	entityID uuid.UUID,
+	field Field,
+	revokedBy uuid.UUID,
+) error {
+	existing, err := s.queries.GetFieldVerification(ctx, queries.GetFieldVerificationParams{
+		EntityType: string(entityType),
+		EntityID:   entityID,
+		Field:      storedField(entityType, field),
+	})
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoAssertionToRevoke
+		}
 		return err
 	}
-	_, err = s.queries.RevokeFieldVerification(ctx, queries.RevokeFieldVerificationParams{
+
+	rid := uuid.Must(uuid.NewV7())
+	if _, err := s.queries.RevokeFieldVerification(ctx, queries.RevokeFieldVerificationParams{
 		ID:             rid,
-		VerificationID: verificationID,
+		VerificationID: existing.ID,
 		RevokedBy:      revokedBy,
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	return nil
 }
