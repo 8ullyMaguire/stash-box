@@ -265,6 +265,16 @@ type EloVote struct {
 	Weight     float64            `db:"weight" json:"weight"`
 }
 
+type ExpectedTotal struct {
+	ID         uuid.UUID          `db:"id" json:"id"`
+	EntityType string             `db:"entity_type" json:"entity_type"`
+	EntityID   uuid.UUID          `db:"entity_id" json:"entity_id"`
+	Total      int                `db:"total" json:"total"`
+	SourceID   uuid.UUID          `db:"source_id" json:"source_id"`
+	AssertedBy uuid.UUID          `db:"asserted_by" json:"asserted_by"`
+	AssertedAt pgtype.Timestamptz `db:"asserted_at" json:"asserted_at"`
+}
+
 type FederationPeer struct {
 	ID          uuid.UUID          `db:"id" json:"id"`
 	Name        string             `db:"name" json:"name"`
