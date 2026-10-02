@@ -41,3 +41,22 @@ func (r *editCommentResolver) User(ctx context.Context, obj *models.EditComment)
 func (r *editCommentResolver) Edit(ctx context.Context, obj *models.EditComment) (*models.Edit, error) {
 	return dataloader.For(ctx).EditByID.Load(obj.EditID)
 }
+
+// RejectReason exposes the #3 classification.
+//
+// The column is a nullable varchar and the enum is a Go type, so this parses rather than casts. An
+// UNRECOGNISED value returns nil instead of an error: a row written by a newer instance (or by hand)
+// must not make the whole comment unreadable to a client that does not know the reason. The comment text
+// — which §7.26.4 calls the part that matters — is unaffected either way.
+func (r *editCommentResolver) RejectReason(ctx context.Context, obj *models.EditComment) (*models.RejectReasonEnum, error) {
+	if obj.RejectReason == nil {
+		return nil, nil
+	}
+
+	reason := models.RejectReasonEnum(*obj.RejectReason)
+	if !reason.IsValid() {
+		return nil, nil
+	}
+
+	return &reason, nil
+}

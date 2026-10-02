@@ -1,0 +1,20 @@
+-- #3: classify an edit comment as a rejection, so "what are people rejecting edits for" is a
+-- countable question rather than a text search.
+--
+-- NULLABLE, and that is the design rather than an oversight:
+--
+--   * Only the comment is REQUIRED on a human reject or close (§7.26.4). The reason classifies that
+--     comment; it does not stand in for it.
+--   * An ordinary comment — an author replying, a moderator explaining an accept — carries no reason,
+--     and NULL says exactly that. NOT NULL would have invalidated every pre-existing row in a table that
+--     predates this feature.
+--
+-- varchar(32) rather than an enum type, so the column's constraint is the Go-side
+-- `models.RejectReasonEnum` (gqlgen's generated set) rather than a Postgres enum that a GraphQL schema
+-- change and a SQL change would have to be kept in step by hand. Adding a reason to the GraphQL enum is
+-- then a schema-only change, which is the same relationship VoteTypeEnum already has with edit_votes.
+--
+-- This ALTER parses in sqlc, unlike the one on `drafts`. Measured, not assumed: `drafts` is created at
+-- migration 24 and rejects ALTER; `edit_comments` is created at 05 and accepts it. Both were probed
+-- with a throwaway migration and the probe deleted.
+ALTER TABLE "edit_comments" ADD COLUMN "reject_reason" varchar(32);

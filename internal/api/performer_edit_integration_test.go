@@ -1163,6 +1163,8 @@ func (s *performerEditTestRunner) testQueryExistingPerformer() {
 	// Test 3: Cancel the edit and verify it no longer appears
 	_, err = s.resolver.Mutation().CancelEdit(s.ctx, models.CancelEditInput{
 		ID: edit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	})
 	assert.NoError(s.t, err)
 

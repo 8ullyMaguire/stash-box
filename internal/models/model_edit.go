@@ -31,8 +31,14 @@ type EditComment struct {
 	UserID    uuid.NullUUID `json:"user_id"`
 	CreatedAt time.Time     `json:"created_at"`
 	Text      string        `json:"text"`
-	UpdatedAt *time.Time    `json:"updated_at"`
-	IsHidden  bool          `json:"is_hidden"`
+	// #3: classifies this comment as a rejection. nil for an ordinary comment -- an author replying, a
+	// moderator explaining an accept -- and nil ALSO for a rejection whose author declined to pick one.
+	// Those are different states, and the SPEC puts the weight on the TEXT: §7.26.4 says a required
+	// comment "matters more than the canned list, because the comment is what the author reads". So the
+	// reason is structure and the text is the requirement.
+	RejectReason *string    `json:"reject_reason,omitempty"`
+	UpdatedAt    *time.Time `json:"updated_at"`
+	IsHidden     bool       `json:"is_hidden"`
 }
 
 type EditVote struct {

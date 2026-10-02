@@ -130,8 +130,15 @@ ORDER BY e.created_at DESC;
 -- Edit comments
 
 -- name: CreateEditComment :one
-INSERT INTO edit_comments (id, edit_id, user_id, text, created_at)
-VALUES ($1, $2, $3, $4, NOW())
+-- #3: `reject_reason` classifies a rejection. NULLABLE and passed as NULL for an ordinary comment, so a
+-- comment that is not a rejection stores NULL rather than a placeholder value -- "this is not a
+-- rejection" and "the author could not be bothered to pick one" are different states and the column has
+-- to be able to say so.
+--
+-- `sqlc.arg` rather than a positional column, because the column is nullable and the Go caller has a
+-- *string. `RETURNING *` then hands back the value that was actually stored.
+INSERT INTO edit_comments (id, edit_id, user_id, text, created_at, reject_reason)
+VALUES ($1, $2, $3, $4, NOW(), sqlc.narg('reject_reason')::VARCHAR)
 RETURNING *;
 
 -- name: GetEditComments :many

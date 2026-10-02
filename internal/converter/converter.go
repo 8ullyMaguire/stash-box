@@ -659,17 +659,21 @@ func DraftToModelPtr(d queries.Draft) *models.Draft {
 }
 
 // CreateEditCommentParams creates a queries.CreateEditCommentParams from editID, userID, and comment text
-func CreateEditCommentParams(editID, userID uuid.UUID, commentText string) (queries.CreateEditCommentParams, error) {
+// rejectReason is the #3 classification, passed as a *string because the column is nullable and the
+// generated param is a *string. A caller with no reason to classify passes nil, which stores NULL -- the
+// honest value for "this comment is not a rejection".
+func CreateEditCommentParams(editID, userID uuid.UUID, commentText string, rejectReason *string) (queries.CreateEditCommentParams, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return queries.CreateEditCommentParams{}, err
 	}
 
 	return queries.CreateEditCommentParams{
-		ID:     id,
-		EditID: editID,
-		UserID: uuid.NullUUID{UUID: userID, Valid: true},
-		Text:   commentText,
+		ID:           id,
+		EditID:       editID,
+		UserID:       uuid.NullUUID{UUID: userID, Valid: true},
+		Text:         commentText,
+		RejectReason: rejectReason,
 	}, nil
 }
 

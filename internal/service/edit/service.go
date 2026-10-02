@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -1176,7 +1177,9 @@ func (s *Edit) CreateComment(ctx context.Context, input models.EditCommentInput)
 		if err != nil {
 			return err
 		}
-		params, err := converter.CreateEditCommentParams(edit.ID, currentUser.ID, text)
+		// #3: the reason classifies this comment as a rejection. It is optional HERE on purpose -- see
+		// rejectCommentOnClose for where the required comment is enforced.
+		params, err := converter.CreateEditCommentParams(edit.ID, currentUser.ID, text, rejectReasonPtr(input.RejectReason))
 		if err != nil {
 			return err
 		}
@@ -1191,13 +1194,27 @@ func (s *Edit) CreateComment(ctx context.Context, input models.EditCommentInput)
 	return converter.EditToModelPtr(edit), comment, err
 }
 
+// Cancel closes an edit, and SPEC §7.26.4 requires a comment on the way out. The comment is written
+// BEFORE the close, in the same transaction, so a closed edit never exists without the explanation its
+// author is entitled to. The reverse order would leave a closed edit with no comment if the close failed —
+// the exact failure the requirement exists to prevent, and worse than having no requirement at all.
 func (s *Edit) Cancel(ctx context.Context, input models.CancelEditInput) (*models.Edit, error) {
 	e, err := s.queries.FindEdit(ctx, input.ID)
 	if err != nil {
 		return nil, err
 	}
 
+	// The comment is non-null in the schema, so this cannot fire for a well-formed request. It is here
+	// anyway because the service is also called directly (the edit tests, and anything that bypasses
+	// GraphQL), and a required rule enforced in only one layer is a rule that eventually is not.
+	if strings.TrimSpace(input.Comment) == "" {
+		return nil, ErrRejectionCommentRequired
+	}
+
 	if err = auth.ValidateOwner(ctx, e.UserID.UUID); err == nil {
+		if err := s.recordCancelComment(ctx, e.ID, input); err != nil {
+			return nil, err
+		}
 		return s.CloseEdit(ctx, input.ID, models.VoteStatusEnumCanceled)
 	} else if err = auth.ValidateRole(ctx, models.RoleEnumModerate); err == nil {
 		currentUser := auth.GetCurrentUser(ctx)
@@ -1210,10 +1227,34 @@ func (s *Edit) Cancel(ctx context.Context, input models.CancelEditInput) (*model
 			return nil, err
 		}
 
+		if err := s.recordCancelComment(ctx, e.ID, input); err != nil {
+			return nil, err
+		}
+
 		return s.CloseEdit(ctx, input.ID, models.VoteStatusEnumImmediateRejected)
 	}
 
 	return nil, err
+}
+
+// recordCancelComment writes the SPEC-required comment on a close.
+//
+// GOES THROUGH linkCommentEntities, the same helper CreateComment uses, so an entity link in the text
+// resolves identically whether it was written on a cancel or a standalone comment. Skipping it would mean
+// `[[Performer]]` renders as literal text on exactly the comments that closed the edit.
+func (s *Edit) recordCancelComment(ctx context.Context, editID uuid.UUID, input models.CancelEditInput) error {
+	currentUser := auth.GetCurrentUser(ctx)
+
+	text, err := linkCommentEntities(ctx, s.queries, input.Comment)
+	if err != nil {
+		return err
+	}
+	params, err := converter.CreateEditCommentParams(editID, currentUser.ID, text, rejectReasonPtr(input.RejectReason))
+	if err != nil {
+		return err
+	}
+	_, err = s.queries.CreateEditComment(ctx, params)
+	return err
 }
 
 func (s *Edit) Apply(ctx context.Context, input models.ApproveEditInput) (*models.Edit, error) {
@@ -1898,4 +1939,30 @@ func (s *Edit) GetPendingEditQuota(ctx context.Context, userID uuid.UUID) (*Pend
 	}
 
 	return q, nil
+}
+
+// ErrRejectionCommentRequired is what §7.26.4 asks for: a comment is REQUIRED on a human reject or
+// close. The SPEC is explicit that the comment matters more than the canned list "because the comment is
+// what the author reads", so this is the load-bearing half of #3 and the reason enum is structure on top.
+//
+// ENFORCED AT THE TWO HUMAN ENTRY POINTS, NOT INSIDE CloseEdit. Measured, all four CloseEdit callers:
+// service.go:1156 (resolveEditStatus decided it) and service.go:1696 (decideEdit, the cron path) have
+// NOBODY present -- a tally closed that edit, not a person. Demanding a comment there would make those
+// paths permanently fail. The two human paths -- Cancel by the owner, and Cancel by a MODERATE user --
+// are where it is required.
+var ErrRejectionCommentRequired = errors.New("rejecting or closing an edit requires a comment: SPEC 7.26.4, because the comment is what the author reads")
+
+// rejectReasonPtr turns the optional enum into the nullable column value.
+//
+// A POINTER TO A CONVERSION rather than the enum itself, because the column is a varchar and the
+// generated param is a *string. Converting unconditionally would store "" for an ordinary comment, and
+// "" is not the same claim as NULL: NULL says "this comment is not a rejection", "" says "somebody
+// submitted a rejection with no reason and no comment", which is the state the required-comment rule
+// exists to prevent.
+func rejectReasonPtr(reason *models.RejectReasonEnum) *string {
+	if reason == nil {
+		return nil
+	}
+	value := reason.String()
+	return &value
 }

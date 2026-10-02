@@ -250,7 +250,7 @@ func TestAModeratorsImmediateDecisionPaysNothing(t *testing.T) {
 	// applied -- so without this the rejection path would look like a reviewer who was not
 	// paid, which is the mistake gate 9 exists to prevent.
 	other := newPendingEdit(t)
-	_, err = testutil.Factory().Edit().Cancel(runner.ctx, models.CancelEditInput{ID: other.ID})
+	_, err = testutil.Factory().Edit().Cancel(runner.ctx, models.CancelEditInput{ID: other.ID, Comment: "closing so the test can assert on the outcome"})
 	require.NoError(t, err, "a moderator cancelling an edit via immediate reject")
 
 	assert.Equal(t, 0, votesCast(t, moderator.ID), "an IMMEDIATE_REJECT is a moderator decision, not a review")

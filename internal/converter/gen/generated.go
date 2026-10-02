@@ -19,6 +19,10 @@ func (c *CreateParamsConverterImpl) ConvertEditCommentToCreateParams(source mode
 	queriesCreateEditCommentParams.EditID = c.uuidUUIDToUuidUUID(source.EditID)
 	queriesCreateEditCommentParams.UserID = c.uuidNullUUIDToUuidNullUUID(source.UserID)
 	queriesCreateEditCommentParams.Text = source.Text
+	if source.RejectReason != nil {
+		xstring := *source.RejectReason
+		queriesCreateEditCommentParams.RejectReason = &xstring
+	}
 	return queriesCreateEditCommentParams
 }
 func (c *CreateParamsConverterImpl) ConvertEditToCreateParams(source models.Edit) queries.CreateEditParams {
@@ -484,6 +488,10 @@ func (c *ModelConverterImpl) ConvertEditComment(source queries.EditComment) mode
 	modelsEditComment.UserID = c.uuidNullUUIDToUuidNullUUID2(source.UserID)
 	modelsEditComment.CreatedAt = ConvertTime(source.CreatedAt)
 	modelsEditComment.Text = source.Text
+	if source.RejectReason != nil {
+		xstring := *source.RejectReason
+		modelsEditComment.RejectReason = &xstring
+	}
 	modelsEditComment.UpdatedAt = c.pTimeTimeToPTimeTime(source.UpdatedAt)
 	modelsEditComment.IsHidden = source.IsHidden
 	return modelsEditComment

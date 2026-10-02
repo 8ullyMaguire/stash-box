@@ -162,6 +162,8 @@ func TestCanceledEditEmitsNoTrustEvent(t *testing.T) {
 
 	_, err = authorRunner.resolver.Mutation().CancelEdit(authorRunner.ctx, models.CancelEditInput{
 		ID: edit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	})
 	require.NoError(t, err)
 

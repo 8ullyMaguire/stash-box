@@ -30,6 +30,8 @@ func (s *editTestRunner) testAdminCancelEdit() {
 
 	editInput := models.CancelEditInput{
 		ID: createdEdit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	}
 
 	pt := createEditTestRunner(s.t)
@@ -51,6 +53,8 @@ func (s *editTestRunner) testOwnerCancelEdit() {
 
 	editInput := models.CancelEditInput{
 		ID: createdEdit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	}
 	cancelEdit, err := s.resolver.Mutation().CancelEdit(s.ctx, editInput)
 	assert.NoError(s.t, err)
@@ -387,6 +391,8 @@ func (s *editTestRunner) testQueryEdits() {
 	// Cancel one edit to have a canceled edit
 	_, err = s.resolver.Mutation().CancelEdit(s.ctx, models.CancelEditInput{
 		ID: studioEdit1.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	})
 	assert.NoError(s.t, err)
 

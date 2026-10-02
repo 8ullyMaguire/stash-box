@@ -317,6 +317,13 @@ type Querier interface {
 	// Edit queries
 	CreateEdit(ctx context.Context, arg CreateEditParams) (Edit, error)
 	// Edit comments
+	// #3: `reject_reason` classifies a rejection. NULLABLE and passed as NULL for an ordinary comment, so a
+	// comment that is not a rejection stores NULL rather than a placeholder value -- "this is not a
+	// rejection" and "the author could not be bothered to pick one" are different states and the column has
+	// to be able to say so.
+	//
+	// `sqlc.arg` rather than a positional column, because the column is nullable and the Go caller has a
+	// *string. `RETURNING *` then hands back the value that was actually stored.
 	CreateEditComment(ctx context.Context, arg CreateEditCommentParams) (EditComment, error)
 	// Edit votes
 	CreateEditVote(ctx context.Context, arg CreateEditVoteParams) error

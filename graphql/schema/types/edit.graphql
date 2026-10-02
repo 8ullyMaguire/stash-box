@@ -29,6 +29,46 @@ enum VoteStatusEnum {
     CANCELED
 }
 
+"""
+Why an edit was rejected or closed (#3).
+
+STRUCTURE for the reader and for counting — NOT a substitute for the comment, which SPEC §7.26.4 calls
+the part that "matters more, because the comment is what the author reads". A reject or a human-initiated
+close REQUIRES a comment; this classifies it.
+
+Deliberately NOT including an "other" member alongside an empty string. A reason of OTHER with a required
+comment is the honest way to say "none of these fit, here is why in words", and an EMPTY value is the
+honest way to say "this comment is not a rejection at all" — an author replying to a moderator, say. Two
+distinct states that a single OTHER would have collapsed.
+"""
+enum RejectReasonEnum {
+  """
+  The edit proposes something that is already recorded. The single most common rejection: a duplicate
+  scene, performer, studio or tag.
+  """
+  DUPLICATE
+
+  """
+  The proposed value is wrong — a wrong date, a misspelt name, a misattributed field.
+  """
+  INCORRECT
+
+  """
+  The edit is right but not this author's to make, or it needs a role the author does not have.
+  """
+  NOT_ALLOWED
+
+  """
+  The edit should have been several edits, or is too broad to review as one change.
+  """
+  SCOPE
+
+  """
+  None of these fit. The comment is required, so the reason for it is in the comment.
+  """
+  OTHER
+}
+
 type EditVote {
     user: User
     date: Time!
@@ -45,6 +85,14 @@ type EditComment {
     """Whether the comment is hidden from public view. Hidden comments are only returned to moderators."""
     hidden: Boolean!
     edit: Edit!
+    """
+    Why this comment is a rejection (#3), or null when it is not one.
+
+    Null covers two different states, which the schema cannot distinguish on its own: an ordinary
+    comment, and a rejection whose author declined to classify it. The latter is allowed because
+    7.26.4 requires the COMMENT and only structures it — the comment is what the author reads.
+    """
+    reject_reason: RejectReasonEnum
 }
 
 union EditDetails = PerformerEdit | SceneEdit | StudioEdit | TagEdit
@@ -251,6 +299,21 @@ input EditVoteInput {
 input EditCommentInput {
     id: ID!
     comment: String!
+    """
+    Why this comment is a rejection (#3).
+
+    OPTIONAL, and that is deliberate: the COMMENT is what the SPEC makes required -- 7.26.4 says a
+    required comment "matters more than the canned list, because the comment is what the author
+    reads". This classifies the comment so rejections can be counted, and so a queue can show an
+    author why their edit was turned down without reading every thread.
+
+    Omit it on an ordinary comment -- an author replying, a moderator explaining an accept -- and
+    the column stays NULL. Omit it on a rejection and you have declined to classify it, which is
+    allowed: the two are different states and NULL is the honest answer for both.
+
+    OTHER is the right value when none of the reasons fit, and the comment then carries the reason.
+    """
+    reject_reason: RejectReasonEnum
 }
 
 input UpdateEditCommentInput {
@@ -322,6 +385,25 @@ input ApproveEditInput {
 }
 input CancelEditInput {
     id: ID!
+    """
+    REQUIRED, per SPEC 7.26.4: "a required comment on reject or close" -- because, in the SPEC's
+    words, "the comment is what the author reads". Non-null in the schema so GraphQL rejects the
+    request before a resolver runs, which is the one enforcement a caller cannot bypass.
+
+    Both CancelEdit branches are human -- the edit's own author withdrawing it, or a MODERATE user
+    acting -- so nothing automated is forced to write one. The tally-driven closes call CloseEdit
+    directly and are untouched.
+
+    An author withdrawing their own edit is not rejecting anybody, and the comment is how they say
+    why. It is required because SPEC requires it on close; leave `reject_reason` off in that case,
+    and NULL will record that this was not a rejection.
+    """
+    comment: String!
+    """
+    Optional classification for the comment above (#3). Leave it off when this is not a rejection,
+    and on any ordinary cancellation.
+    """
+    reject_reason: RejectReasonEnum
 }
 input DeleteEditInput {
     id: ID!

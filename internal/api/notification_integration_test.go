@@ -279,6 +279,8 @@ func (s *notificationTestRunner) testNotificationOnFailedOwnEdit() {
 	// Cancel the edit (which should NOT trigger a notification for self-cancellation)
 	_, err = s.resolver.Mutation().CancelEdit(s.ctx, models.CancelEditInput{
 		ID: createdEdit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	})
 	assert.NoError(s.t, err)
 
@@ -321,6 +323,8 @@ func (s *notificationTestRunner) testNotificationOnAdminCancelEdit() {
 	adminCtx = context.WithValue(adminCtx, auth.ContextRoles, userDB.adminRoles)
 	_, err = s.resolver.Mutation().CancelEdit(adminCtx, models.CancelEditInput{
 		ID: createdEdit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	})
 	assert.NoError(s.t, err)
 

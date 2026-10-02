@@ -130,6 +130,21 @@ type BreastTypeCriterionInput struct {
 
 type CancelEditInput struct {
 	ID uuid.UUID `json:"id"`
+	// REQUIRED, per SPEC 7.26.4: "a required comment on reject or close" -- because, in the SPEC's
+	// words, "the comment is what the author reads". Non-null in the schema so GraphQL rejects the
+	// request before a resolver runs, which is the one enforcement a caller cannot bypass.
+	//
+	// Both CancelEdit branches are human -- the edit's own author withdrawing it, or a MODERATE user
+	// acting -- so nothing automated is forced to write one. The tally-driven closes call CloseEdit
+	// directly and are untouched.
+	//
+	// An author withdrawing their own edit is not rejecting anybody, and the comment is how they say
+	// why. It is required because SPEC requires it on close; leave `reject_reason` off in that case,
+	// and NULL will record that this was not a rejection.
+	Comment string `json:"comment"`
+	// Optional classification for the comment above (#3). Leave it off when this is not a rejection,
+	// and on any ordinary cancellation.
+	RejectReason *RejectReasonEnum `json:"reject_reason,omitempty"`
 }
 
 type ClusterMember struct {
@@ -266,6 +281,19 @@ type DurationCount struct {
 type EditCommentInput struct {
 	ID      uuid.UUID `json:"id"`
 	Comment string    `json:"comment"`
+	// Why this comment is a rejection (#3).
+	//
+	// OPTIONAL, and that is deliberate: the COMMENT is what the SPEC makes required -- 7.26.4 says a
+	// required comment "matters more than the canned list, because the comment is what the author
+	// reads". This classifies the comment so rejections can be counted, and so a queue can show an
+	// author why their edit was turned down without reading every thread.
+	//
+	// Omit it on an ordinary comment -- an author replying, a moderator explaining an accept -- and
+	// the column stays NULL. Omit it on a rejection and you have declined to classify it, which is
+	// allowed: the two are different states and NULL is the honest answer for both.
+	//
+	// OTHER is the right value when none of the reasons fit, and the comment then carries the reason.
+	RejectReason *RejectReasonEnum `json:"reject_reason,omitempty"`
 }
 
 type EditDiffLine struct {
@@ -4153,6 +4181,83 @@ func (e *RecommendationSource) UnmarshalJSON(b []byte) error {
 }
 
 func (e RecommendationSource) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Why an edit was rejected or closed (#3).
+//
+// STRUCTURE for the reader and for counting — NOT a substitute for the comment, which SPEC §7.26.4 calls
+// the part that "matters more, because the comment is what the author reads". A reject or a human-initiated
+// close REQUIRES a comment; this classifies it.
+//
+// Deliberately NOT including an "other" member alongside an empty string. A reason of OTHER with a required
+// comment is the honest way to say "none of these fit, here is why in words", and an EMPTY value is the
+// honest way to say "this comment is not a rejection at all" — an author replying to a moderator, say. Two
+// distinct states that a single OTHER would have collapsed.
+type RejectReasonEnum string
+
+const (
+	// The edit proposes something that is already recorded. The single most common rejection: a duplicate
+	// scene, performer, studio or tag.
+	RejectReasonEnumDuplicate RejectReasonEnum = "DUPLICATE"
+	// The proposed value is wrong — a wrong date, a misspelt name, a misattributed field.
+	RejectReasonEnumIncorrect RejectReasonEnum = "INCORRECT"
+	// The edit is right but not this author's to make, or it needs a role the author does not have.
+	RejectReasonEnumNotAllowed RejectReasonEnum = "NOT_ALLOWED"
+	// The edit should have been several edits, or is too broad to review as one change.
+	RejectReasonEnumScope RejectReasonEnum = "SCOPE"
+	// None of these fit. The comment is required, so the reason for it is in the comment.
+	RejectReasonEnumOther RejectReasonEnum = "OTHER"
+)
+
+var AllRejectReasonEnum = []RejectReasonEnum{
+	RejectReasonEnumDuplicate,
+	RejectReasonEnumIncorrect,
+	RejectReasonEnumNotAllowed,
+	RejectReasonEnumScope,
+	RejectReasonEnumOther,
+}
+
+func (e RejectReasonEnum) IsValid() bool {
+	switch e {
+	case RejectReasonEnumDuplicate, RejectReasonEnumIncorrect, RejectReasonEnumNotAllowed, RejectReasonEnumScope, RejectReasonEnumOther:
+		return true
+	}
+	return false
+}
+
+func (e RejectReasonEnum) String() string {
+	return string(e)
+}
+
+func (e *RejectReasonEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = RejectReasonEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid RejectReasonEnum", str)
+	}
+	return nil
+}
+
+func (e RejectReasonEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *RejectReasonEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e RejectReasonEnum) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

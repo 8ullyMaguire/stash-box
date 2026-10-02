@@ -204,13 +204,14 @@ type ComplexityRoot struct {
 	}
 
 	EditComment struct {
-		Comment func(childComplexity int) int
-		Date    func(childComplexity int) int
-		Edit    func(childComplexity int) int
-		Hidden  func(childComplexity int) int
-		ID      func(childComplexity int) int
-		Updated func(childComplexity int) int
-		User    func(childComplexity int) int
+		Comment      func(childComplexity int) int
+		Date         func(childComplexity int) int
+		Edit         func(childComplexity int) int
+		Hidden       func(childComplexity int) int
+		ID           func(childComplexity int) int
+		RejectReason func(childComplexity int) int
+		Updated      func(childComplexity int) int
+		User         func(childComplexity int) int
 	}
 
 	EditDiffLine struct {
@@ -1296,6 +1297,7 @@ type EditCommentResolver interface {
 	Updated(ctx context.Context, obj *EditComment) (*time.Time, error)
 	Hidden(ctx context.Context, obj *EditComment) (bool, error)
 	Edit(ctx context.Context, obj *EditComment) (*Edit, error)
+	RejectReason(ctx context.Context, obj *EditComment) (*RejectReasonEnum, error)
 }
 type EditVoteResolver interface {
 	User(ctx context.Context, obj *EditVote) (*User, error)
@@ -2199,6 +2201,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.EditComment.ID(childComplexity), true
+	case "EditComment.reject_reason":
+		if e.ComplexityRoot.EditComment.RejectReason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditComment.RejectReason(childComplexity), true
 	case "EditComment.updated":
 		if e.ComplexityRoot.EditComment.Updated == nil {
 			break
@@ -8178,6 +8186,46 @@ enum VoteStatusEnum {
     CANCELED
 }
 
+"""
+Why an edit was rejected or closed (#3).
+
+STRUCTURE for the reader and for counting — NOT a substitute for the comment, which SPEC §7.26.4 calls
+the part that "matters more, because the comment is what the author reads". A reject or a human-initiated
+close REQUIRES a comment; this classifies it.
+
+Deliberately NOT including an "other" member alongside an empty string. A reason of OTHER with a required
+comment is the honest way to say "none of these fit, here is why in words", and an EMPTY value is the
+honest way to say "this comment is not a rejection at all" — an author replying to a moderator, say. Two
+distinct states that a single OTHER would have collapsed.
+"""
+enum RejectReasonEnum {
+  """
+  The edit proposes something that is already recorded. The single most common rejection: a duplicate
+  scene, performer, studio or tag.
+  """
+  DUPLICATE
+
+  """
+  The proposed value is wrong — a wrong date, a misspelt name, a misattributed field.
+  """
+  INCORRECT
+
+  """
+  The edit is right but not this author's to make, or it needs a role the author does not have.
+  """
+  NOT_ALLOWED
+
+  """
+  The edit should have been several edits, or is too broad to review as one change.
+  """
+  SCOPE
+
+  """
+  None of these fit. The comment is required, so the reason for it is in the comment.
+  """
+  OTHER
+}
+
 type EditVote {
     user: User
     date: Time!
@@ -8194,6 +8242,14 @@ type EditComment {
     """Whether the comment is hidden from public view. Hidden comments are only returned to moderators."""
     hidden: Boolean!
     edit: Edit!
+    """
+    Why this comment is a rejection (#3), or null when it is not one.
+
+    Null covers two different states, which the schema cannot distinguish on its own: an ordinary
+    comment, and a rejection whose author declined to classify it. The latter is allowed because
+    7.26.4 requires the COMMENT and only structures it — the comment is what the author reads.
+    """
+    reject_reason: RejectReasonEnum
 }
 
 union EditDetails = PerformerEdit | SceneEdit | StudioEdit | TagEdit
@@ -8400,6 +8456,21 @@ input EditVoteInput {
 input EditCommentInput {
     id: ID!
     comment: String!
+    """
+    Why this comment is a rejection (#3).
+
+    OPTIONAL, and that is deliberate: the COMMENT is what the SPEC makes required -- 7.26.4 says a
+    required comment "matters more than the canned list, because the comment is what the author
+    reads". This classifies the comment so rejections can be counted, and so a queue can show an
+    author why their edit was turned down without reading every thread.
+
+    Omit it on an ordinary comment -- an author replying, a moderator explaining an accept -- and
+    the column stays NULL. Omit it on a rejection and you have declined to classify it, which is
+    allowed: the two are different states and NULL is the honest answer for both.
+
+    OTHER is the right value when none of the reasons fit, and the comment then carries the reason.
+    """
+    reject_reason: RejectReasonEnum
 }
 
 input UpdateEditCommentInput {
@@ -8471,6 +8542,25 @@ input ApproveEditInput {
 }
 input CancelEditInput {
     id: ID!
+    """
+    REQUIRED, per SPEC 7.26.4: "a required comment on reject or close" -- because, in the SPEC's
+    words, "the comment is what the author reads". Non-null in the schema so GraphQL rejects the
+    request before a resolver runs, which is the one enforcement a caller cannot bypass.
+
+    Both CancelEdit branches are human -- the edit's own author withdrawing it, or a MODERATE user
+    acting -- so nothing automated is forced to write one. The tally-driven closes call CloseEdit
+    directly and are untouched.
+
+    An author withdrawing their own edit is not rejecting anybody, and the comment is how they say
+    why. It is required because SPEC requires it on close; leave ` + "`" + `reject_reason` + "`" + ` off in that case,
+    and NULL will record that this was not a rejection.
+    """
+    comment: String!
+    """
+    Optional classification for the comment above (#3). Leave it off when this is not a rejection,
+    and on any ordinary cancellation.
+    """
+    reject_reason: RejectReasonEnum
 }
 input DeleteEditInput {
     id: ID!
@@ -12451,6 +12541,8 @@ func (ec *executionContext) childFields_EditComment(ctx context.Context, field g
 		return ec.fieldContext_EditComment_hidden(ctx, field)
 	case "edit":
 		return ec.fieldContext_EditComment_edit(ctx, field)
+	case "reject_reason":
+		return ec.fieldContext_EditComment_reject_reason(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EditComment", field.Name)
 }
@@ -18578,6 +18670,29 @@ func (ec *executionContext) fieldContext_EditComment_edit(_ context.Context, fie
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _EditComment_reject_reason(ctx context.Context, field graphql.CollectedField, obj *EditComment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditComment_reject_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.EditComment().RejectReason(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *RejectReasonEnum) graphql.Marshaler {
+			return ec.marshalORejectReasonEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRejectReasonEnum(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EditComment_reject_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditComment", field, true, true, errors.New("field of type RejectReasonEnum does not have child fields"))
 }
 
 func (ec *executionContext) _EditDiffLine_field(ctx context.Context, field graphql.CollectedField, obj *EditDiffLine) (ret graphql.Marshaler) {
@@ -44567,7 +44682,7 @@ func (ec *executionContext) unmarshalInputCancelEditInput(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id"}
+	fieldsInOrder := [...]string{"id", "comment", "reject_reason"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -44581,6 +44696,20 @@ func (ec *executionContext) unmarshalInputCancelEditInput(ctx context.Context, o
 				return it, err
 			}
 			it.ID = data
+		case "comment":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("comment"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Comment = data
+		case "reject_reason":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reject_reason"))
+			data, err := ec.unmarshalORejectReasonEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRejectReasonEnum(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RejectReason = data
 		}
 	}
 	return it, nil
@@ -44745,7 +44874,7 @@ func (ec *executionContext) unmarshalInputEditCommentInput(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id", "comment"}
+	fieldsInOrder := [...]string{"id", "comment", "reject_reason"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -44766,6 +44895,13 @@ func (ec *executionContext) unmarshalInputEditCommentInput(ctx context.Context, 
 				return it, err
 			}
 			it.Comment = data
+		case "reject_reason":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("reject_reason"))
+			data, err := ec.unmarshalORejectReasonEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRejectReasonEnum(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.RejectReason = data
 		}
 	}
 	return it, nil
@@ -53194,6 +53330,44 @@ func (ec *executionContext) _EditComment(ctx context.Context, sel ast.SelectionS
 				}()
 				res = ec._EditComment_edit(ctx, field, obj)
 				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "reject_reason":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._EditComment_reject_reason(ctx, field, obj)
+				if res == graphql.RequiredNull {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
 				return res
@@ -70556,6 +70730,22 @@ func (ec *executionContext) marshalORecommendationExplanation2ᚖgithubᚗcomᚋ
 		return graphql.Null
 	}
 	return ec._RecommendationExplanation(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalORejectReasonEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRejectReasonEnum(ctx context.Context, v any) (*RejectReasonEnum, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(RejectReasonEnum)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalORejectReasonEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRejectReasonEnum(ctx context.Context, sel ast.SelectionSet, v *RejectReasonEnum) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalORoleCriterionInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleCriterionInput(ctx context.Context, v any) (*RoleCriterionInput, error) {

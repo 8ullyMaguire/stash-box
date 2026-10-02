@@ -117,6 +117,8 @@ func (s *editDeleteTestRunner) testDeleteRejectedEdit() {
 	// Cancel/reject the edit
 	cancelInput := models.CancelEditInput{
 		ID: createdEdit.ID,
+		// §7.26.4 requires a comment on a close.
+		Comment: "closing so the test can assert on the outcome",
 	}
 	canceledEdit, err := s.resolver.Mutation().CancelEdit(s.ctx, cancelInput)
 	assert.NoError(s.t, err)
