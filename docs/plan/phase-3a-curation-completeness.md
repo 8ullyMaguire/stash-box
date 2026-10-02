@@ -1,7 +1,7 @@
 # Plan — Phase 3a: curation completeness (spec §7.24.1–§7.24.10)
 
 **Spec:** `docs/SPEC.md` §7.24 · **Intake review:** `docs/track/INTAKE-2026-10-01-curation-completeness.md`
-**Written:** 2026-10-01 · **Status:** specified, not started
+**Written:** 2026-10-01 · **Status:** Built, verified 2026-10-02 — all ten gates closed, one commit each, gate number in the commit subject (§ Gate status below)
 
 Scope here is §7.24.1 through §7.24.10 — the items that are cheap and
 unblocking. §7.24.11 (preservation) is a separate phase and deliberately not
@@ -329,15 +329,23 @@ settled would mean computing against a curve nobody has agreed to. 7.24.16 (the 
 balance, and the weights' natural home) is SPECCED AND PLANNED but not built: see its own
 section above.
 
-The `backup` command (section 7.24.11's one item this phase takes on) is not built either.
-It is listed here rather than omitted because a gate list that shows ten green rows invites
-the reading that the phase is finished, and it is not: these two remain.
+The `backup` command (section 7.24.11's one item this phase takes on) was NOT built when
+this table was written; it now is. `cmd/backup` and `internal/backup` landed 2026-10-02
+(`1f55bbf1` snapshot package, `555c47a3` the command, `a67abcef` the restore drill,
+`3721d69e` SPEC §9) with its own plan and status. One claim from that work is still open:
+the dump path is verified by REFUSAL, not by success, because `pg_dump` is 16 here and the
+server is 18.
+
+So of the two items this section listed, one is now closed and one remains: 7.24.16.
 
 ---
 
 ## The one exception to the phase split
 
-`cmd/` contains only `sdbimport` and `stash-box`. **There is no backup command.**
+~~`cmd/` contains only `sdbimport` and `stash-box`. **There is no backup command.**~~
+**Built 2026-10-02.** `cmd/` now also holds `backup`, and `scripts/backup-drill.sh` is the
+CI job this section asked for.
+
 §7.24.11's backup-and-restore drill is the only §7.24.11 item that does not wait
 for the preservation phase, because every other preservation claim in that
 section is untestable until a consistent snapshot can be taken and restored.
