@@ -805,9 +805,10 @@ type SceneTag struct {
 }
 
 type SceneUrl struct {
-	SceneID uuid.UUID `db:"scene_id" json:"scene_id"`
-	Url     string    `db:"url" json:"url"`
-	SiteID  uuid.UUID `db:"site_id" json:"site_id"`
+	SceneID       uuid.UUID `db:"scene_id" json:"scene_id"`
+	Url           string    `db:"url" json:"url"`
+	SiteID        uuid.UUID `db:"site_id" json:"site_id"`
+	NormalizedUrl *string   `db:"normalized_url" json:"normalized_url"`
 }
 
 type Site struct {

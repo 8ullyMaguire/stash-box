@@ -93,10 +93,47 @@ SELECT * FROM scenes WHERE (
 AND deleted = FALSE;
 
 -- name: FindSceneByURL :many
+-- The URL route of the pre-submit duplicate check, now comparing the STORED comparable form
+-- (`scene_urls.normalized_url`, migration 115) against a normalised incoming url.
+--
+-- BOTH SIDES, and that is the whole point. Normalising only the incoming url would make legacy rows
+-- STRICTLY HARDER to match: a page stored years ago as `https://x.com/p?utm_source=old` would stop
+-- matching the same page submitted clean, so the change would lose matches that work today. The
+-- stored side is normalised by the GENERATED column, so this predicate is a plain equality on an
+-- INDEXED column -- `scene_urls_normalized_url_idx` -- rather than a scan.
+--
+-- The migration's own LOWER(url) index is left in place and still used by callers that want the
+-- literal, case-insensitive match. This query is the duplicate check, and it wants the comparable
+-- form.
+--
+-- The SCHEME is not normalised on either side -- `normalize_url` deliberately preserves it, and the
+-- looser http-equals-https rule lives in `scene.CompareKey` in Go. So a scene submitted as `http://`
+-- and one as `https://` are still two rows here. That is the safe direction: a missed merge is a
+-- duplicate somebody notices, a false merge shows a real scene as a duplicate and the author may
+-- merge two things. Widening this to CompareKey is a one-line change once someone wants it, and the
+-- reason for the choice belongs here rather than in the reader's head.
+--
+-- THE INCOMING url is normalised by the CALLER, not here. `FindByURL` passes `scene.NormaliseURL`'s
+-- output, NOT `CompareKey`'s. The reason is in the paragraph above and it is worth being precise
+-- about, because it is the one place the two Go functions differ:
+--
+--   `normalize_url` (SQL) preserves the scheme, and this predicate compares a stored
+--   scheme-preserving value against a caller-supplied one. So both sides keep the scheme and
+--   http-vs-https does NOT match here.
+--
+--   `CompareKey` exists for callers that want the looser rule, and this is deliberately not one of
+--   them yet. The safe direction is a missed merge: a duplicate created is a row somebody notices,
+--   while a false merge shows a real scene as a duplicate and the author may merge two things.
+--
+--   The URL that the caller sends is normalised with `NormaliseURL`, so the two sides are computed by
+--   the SAME rule -- one rule for a value we control, rather than two that agree only by test.
+--
+-- Widening this to `CompareKey` is a one-line change in `FindByURL` once someone wants it, and the
+-- reason for not doing it now belongs here rather than in the reader's head.
 SELECT S.*
 FROM scenes S
 JOIN scene_urls SU ON SU.scene_id = S.id
-WHERE LOWER(SU.url) = LOWER(sqlc.narg('url'))
+WHERE SU.normalized_url = sqlc.narg('url')
 AND S.deleted = FALSE
 LIMIT sqlc.arg('limit');
 
@@ -238,7 +275,16 @@ SELECT scene_id, performer_id, "as" FROM scene_performers WHERE scene_id = ANY(s
 
 -- name: FindSceneUrlsByIds :many
 -- Get URLs for multiple scenes
-SELECT scene_id, url, site_id FROM scene_urls WHERE scene_id = ANY(sqlc.arg(scene_ids)::UUID[]);
+--
+-- `SELECT scene_id, url, site_id` was a hand-written column list that silently stopped matching the
+-- table once migration 115 added `scene_urls.normalized_url`: sqlc stopped inferring the table type
+-- and started emitting a `FindSceneUrlsByIdsRow`, so `LoadURLs` failed to compile with a type error
+-- about a struct it had never heard of. Adding a column to a table breaks every explicit column list
+-- over it, and the breakage surfaces somewhere unrelated.
+--
+-- `SELECT *` is the fix. The generated-column value is cheap (it is STORED, so it is read, not
+-- recomputed) and this query feeds a dataloader whose callers want the URL anyway.
+SELECT * FROM scene_urls WHERE scene_id = ANY(sqlc.arg(scene_ids)::UUID[]);
 
 -- name: SceneChangelog :many
 -- Keyset-paginated feed of scenes changed since (since, after_id), including

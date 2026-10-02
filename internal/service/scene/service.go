@@ -84,8 +84,24 @@ func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUI
 }
 
 func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {
+	// Normalised HERE, and the stored side is normalised by the generated column
+	// `scene_urls.normalized_url` (migration 115) -- so both sides of the predicate are computed by
+	// the same rule. Doing it in only one place is the bug this replaces: normalising just the
+	// incoming url would stop a page stored years ago WITH a tracking parameter from matching the
+	// same page submitted clean, which loses matches that work today.
+	//
+	// `NormaliseURL`, not `CompareKey`. The SQL side preserves the scheme, so http-vs-https does not
+	// match here, and the safe direction is a missed merge rather than a false one. `FindSceneByURL`'s
+	// comment carries the reasoning; widening it is a one-word change when someone wants it.
+	normalised := NormaliseURL(url)
+	if normalised == "" {
+		// An empty or unparseable-to-nothing url matches nothing, and saying so beats a query that
+		// returns every scene whose stored url happens to normalise to the empty string.
+		return nil, nil
+	}
+
 	scenes, err := s.queries.FindSceneByURL(ctx, queries.FindSceneByURLParams{
-		Url:   &url,
+		Url:   &normalised,
 		Limit: int32(limit),
 	})
 	return converter.ScenesToModels(scenes), err
