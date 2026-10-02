@@ -2,7 +2,9 @@
 
 Spec: `docs/SPEC.md` §7.25 · Draft reviewed: `docs/track/INTAKE-2026-10-02-discovery-theme-finder.md`
 Written: 2026-10-02
-Status: specified, not started — steps 0-6, gates in Definition of done
+Status: steps 0-3 built (3b the delegation guards included); steps 4-5 unstarted
+Built: step 1 (additive matchup pairs), step 2 (discovery.Weights), step 3a (migration 111), step 3b (theme.Service, seven guards)
+Step 6 was discharged by the intake review. Gates in Definition of done.
 
 ## MIGRATION NUMBERS: 111 and up, NOT 109.
 
@@ -226,7 +228,7 @@ from their own signals. If vanguards boost each other, the delegate set selects 
 the behaviour that makes the theme narrow, so the guard excludes votes cast inside a
 vanguard bloc from the resonance computation.
 
-## STEP 4 — the pull, and the consent affordances
+## STEP 4 — the pull, and the consent affordances  (NOT STARTED)
 
 `internal/service/elo/gravity.go` already has a test named
 `TestZeroPersonalTasteFallsBackToInstanceTaste`, so the fallback shape is established. This
@@ -252,7 +254,7 @@ step makes it a **visible, bounded, labelled** pull rather than an invisible one
 - `TestTheOperatorCapCannotBeBypassedByADelegatedChange` — including via the GraphQL path,
   not just the service path.
 
-## STEP 5 — the instance finder
+## STEP 5 — the instance finder  (NOT STARTED)
 
 A public, signed, aggregate taste profile plus a client-side match. **The privacy property is
 the design**: the client downloads published profiles and computes similarity locally, so the
