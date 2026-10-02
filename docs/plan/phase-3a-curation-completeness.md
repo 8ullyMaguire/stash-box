@@ -1,7 +1,10 @@
 # Plan — Phase 3a: curation completeness (spec §7.24.1–§7.24.10)
 
 **Spec:** `docs/SPEC.md` §7.24 · **Intake review:** `docs/track/INTAKE-2026-10-01-curation-completeness.md`
-**Written:** 2026-10-01 · **Status:** Built, verified 2026-10-02 — all ten gates closed, one commit each, gate number in the commit subject (§ Gate status below)
+**Written:** 2026-10-01 · **Scope:** §7.24.1–§7.24.10
+Status: **Built, verified 2026-10-02.** All ten gates closed, one commit each, gate
+number in the commit subject (§ Gate status below). §7.24.16 remains unbuilt; see
+§ MIGRATION NUMBERS.
 
 Scope here is §7.24.1 through §7.24.10 — the items that are cheap and
 unblocking. §7.24.11 (preservation) is a separate phase and deliberately not
