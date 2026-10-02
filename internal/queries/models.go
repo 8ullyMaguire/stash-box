@@ -456,6 +456,18 @@ type InstanceTasteVector struct {
 	ComputedAt pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
 }
 
+type InstanceTheme struct {
+	ID          int                `db:"id" json:"id"`
+	Version     int                `db:"version" json:"version"`
+	Name        string             `db:"name" json:"name"`
+	Description string             `db:"description" json:"description"`
+	Vector      json.RawMessage    `db:"vector" json:"vector"`
+	GMax        float64            `db:"g_max" json:"g_max"`
+	MaxStep     float64            `db:"max_step" json:"max_step"`
+	CreatedAt   pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	CreatedBy   uuid.NullUUID      `db:"created_by" json:"created_by"`
+}
+
 type InviteKey struct {
 	ID          uuid.UUID  `db:"id" json:"id"`
 	GeneratedBy uuid.UUID  `db:"generated_by" json:"generated_by"`
