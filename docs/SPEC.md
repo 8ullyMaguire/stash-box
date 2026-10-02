@@ -3,7 +3,7 @@
 **Status:** draft v0.4 — foundation, direction resolved (§6.1), vision amended (§7.17–§7.22, §7.24, §7.25)
 **Repo:** `~/code-local/go/stash-box` (clone of `github.com/stashapp/stash-box`)
 **Pinned upstream:** `b4b8aef2` ("Use setup-go native cache (#1250)", 2026-09-09)
-**Written:** 2026-09-28 · **Amended:** 2026-09-29 (§7.17–§7.22, mesh architecture) · 2026-10-01 (§7.24, curation completeness and preservation) · 2026-10-02 (§7.25, discovery, instance theme and the instance finder)
+**Written:** 2026-09-28 · **Amended:** 2026-09-29 (§7.17–§7.22, mesh architecture) · 2026-10-01 (§7.24, curation completeness and preservation) · 2026-10-02 (§7.25, discovery, instance theme and the instance finder) · 2026-10-02 (§7.26, contribution quality and discovery ergonomics)
 
 Every fact in §2 was measured on this host on the clone, not taken from the
 README or `CLAUDE.md`. Where those two disagree with measurement, measurement
@@ -1803,6 +1803,344 @@ representation, and open decision 2 of the draft is therefore closed rather than
 **The 100-item contribution-quality list** — dispositioned in the intake review, not adopted
 here; bulk rollback belongs to §7.24.7 and real-money bounties remain rejected. **§7.24.16's
 held points** — unbuilt, and phase-3a owns the migration number.
+
+## 7.26 Contribution quality and discovery ergonomics (v0.4)
+
+**Added 2026-10-02, after a challenge to §7.25.** §7.25 dispositioned a ranked list of 100
+ideas in its intake review and adopted none of them. Dispositioning is not adoption: under
+§0, a feature needs a section here to be in scope, so all 100 were out of scope until this
+section. The list is now adopted below, in the owner's order, with the measurement that
+separated the real gaps from the false positives.
+
+### 7.26.0 What the measurement found, and why the list was mostly right
+
+Every item was grepped against the tree on 2026-10-02 rather than trusted. Seven items the
+list described as missing turned out to exist under a different name, and **every ambiguous
+hit was a false positive worth recording**, because each one is a trap for the next reader:
+
+| Item | Apparent hits | What it actually is |
+|---|---|---|
+| #45 single-edit revert | 38 | `image.RevertCategorization` — restores image *labels*, nothing to do with edits |
+| #57 compare two performers | 90 | `strings.Compare`, "compare against" in test messages |
+| #6 typo tolerance | 19 | trigram **indexes** in migrations, but BM25 backs search — the index exists and nothing queries it |
+| #40 three-way view | 8 | `assign.StringPtr`'s "three-way logic" — input/old/keep, nothing to do with stale edits |
+| #38 entity history | 12 | the word "provenance" in unrelated service comments |
+| #35 request changes | 15 | `user.RequestChangeEmail` — an email-change flow |
+| #73 schema changelog | 83 | per-entity `Changelog(since, afterID)` keyset cursors, not a client-facing schema changelog |
+
+**A grep hit count is not a feature.** Every number in the original ranking was the owner's
+judgment, and the one lesson from applying it is that a name match and a feature are
+different things — #45 alone would have been adopted as a duplicate of existing work.
+
+### 7.26.1 The shape these share
+
+All of it sits on the existing edit machinery, and **none of it touches `decideEdit` or the
+vote tally**. That is a hard constraint from §3.3, and it is why items #35, #36 and #81 are
+worded the way they are: request-changes is a comment, vote reminders are notifications, and
+grouped review presents edits side by side while each is still voted on separately. Anything
+that would require changing the tally is **not** on this list.
+
+### 7.26.2 Pre-submit and in-form (#1, #2, #8, #16, #17, #18, #25, #90, #91)
+
+A **pre-submit duplicate check** on create edits — same title + studio + date, or a shared URL
+— because a duplicate edit is a vote that decides nothing and an author's time spent twice. A
+**"N pending edits" banner** on entity pages *and* inside the edit form, so the second and
+third editors of the same field know before they type rather than after.
+
+The edit form gains **local autosave** (a lost tab must not lose the work), a **remaining
+update quota** ("7 of 10 updates left"), **field-level help with good and bad examples**,
+**partial-date input** with consistent validation, **live alias-conflict warning** in the
+performer form, **URL normalisation before storing** (strip tracking params, http → https),
+and **inline creation of a missing performer, studio or tag** from a scene edit.
+
+### 7.26.3 Reading a diff (#11, #40, #41, #94)
+
+A **plain-language diff summary** at the top of every edit, because "this edit changes three
+fields" is only useful if it also says which ones and in which direction. A **three-way view**
+for a pending edit that went stale — original, proposed, and current — since the failure mode
+is an edit that is correct about a value that has since changed underneath it. **Auto-rebase**
+of a pending edit when other applied changes do not overlap its fields, which is a proposal,
+not an automatic application: an overlapping field always falls back to the three-way view.
+And an **image before/after diff**.
+
+### 7.26.4 Deciding and queueing (#3, #9, #10, #35, #36, #81)
+
+**Canned rejection reasons, with a required comment on reject or close** — a required comment
+matters more than the canned list, because the comment is what the author reads. The **vote
+queue sorted by "closing soonest" and "one vote from passing"**, since both are the edits a
+moderator can still act on. **Keyboard shortcuts** in that queue (accept, reject, skip).
+
+**Request changes** as a comment ping to the author, and **vote reminders** for edits near
+close. Both are comment- and notification-driven and **never touch the tally**, so
+`decideEdit` stays untouched and shared with upstream. **Grouped review presentation for batch
+tag edits**, where each edit is still voted on separately and there is no governance change.
+
+### 7.26.5 Moderator tools (#42, #43, #44, #46)
+
+A **moderator user-history side panel** inside the edit view, so a pattern is visible without
+leaving it. A **per-user rate limit on edit creation**. A **spam-domain blocklist** on URL
+fields. **CSV export of `mod_audit`**, because an audit log that cannot leave the database is
+not an audit log. Single-edit revert (#45) is **adopted as a new edit** — bulk rollback remains
+§7.24.7's and is not duplicated here.
+
+### 7.26.6 History and provenance (#38, #39)
+
+An **entity history timeline** with per-field "who set this value", and **restore this version
+as a new edit**. Restore is never an in-place write: it is a proposal, because the alternative
+is a silent history rewrite.
+
+### 7.26.7 Search ergonomics (#5, #6, #7, #24, #53, #90, #97, #98)
+
+Search **results show which alias matched**, plus disambiguation by birth year and country —
+without that, a user searching a common name cannot tell two results apart and concludes the
+search is broken. **Typo tolerance**: the trigram indexes exist (migrations 22, 75) and BM25
+backs search, so this is making an existing asset reachable rather than new indexing work.
+**Identifier search**: paste a fingerprint hash or a URL and find the entity, both of which
+reuse tables that already exist.
+
+A **merge preview** showing what moves and what collides, because a merge that silently
+collides is worse than a merge that refuses. A **recently added/updated feed** with filters.
+**Sort and filter by completion score** — the score is already built (§7.24), so this is
+surfacing a computed value, not computing one.
+
+### 7.26.8 Sync and client surface (#22, #23, #62, #73, #74)
+
+**`updated_since` filters** for incremental sync, and a **batch report** (matched / unmatched /
+ambiguous counts), both additive and both aimed at Stash clients. A **bulk draft endpoint** so
+Stash can submit unmatched files as drafts rather than one at a time.
+
+A **client-facing schema changelog page**, which matters specifically because §4 constraint 3
+makes the GraphQL schema a public compatibility surface: a client author needs to know what
+changed without reading git. **Persisted queries and query-cost limits**, so a heavy query from
+one client cannot degrade the instance for everyone.
+
+### 7.26.9 Ecosystem and community (#19, #20, #21, #37, #50, #51, #64, #99)
+
+**Follow a performer, studio or tag** and be notified of edits and new scenes. **RSS/Atom
+feeds** for new scenes by studio, performer, tag or saved search. **@mentions** in comments
+with notifications. **Webhook payload templates** for Discord and Slack. A **public contributor
+profile** and a **"my contributions" page** with acceptance rate — cheap, and they are what
+makes contribution visible to the people doing it. A **guidelines changelog** with a banner
+when the rules change, so nobody is judged by a rule they never saw.
+
+### 7.26.10 Operations (#30–#34, #71, #75, #76, #78, #79)
+
+**Docker Compose** bringing up Postgres with the required extensions. A **`doctor` preflight**
+checking extensions, libvips and config. **Startup config validation** with actionable errors.
+An **operator announcement banner** and a **maintenance/read-only toggle**. A **public
+health/sync status page** and a **Prometheus metrics endpoint**. A **seed dataset and sample
+instance** for developers — §2.6 notes there is no local data, so onboarding a contributor
+currently means inventing one. **Export my data** and **account deletion with edit
+anonymisation**.
+
+### 7.26.11 Upstream-adjacent defects, adopted without a feature row
+
+These four are close enough to upstream bug fixes to be adopted here directly, and §2.2
+already names the first: **make `go:embed` degrade gracefully so a clean clone loads** (#12);
+**fix the README's false sqlite claim, its role list, and the pnpm pin** (#13, and §8.2/§8.3/§8.5
+already list them); a **permission matrix doc generated from the role enum** (#14), generated
+rather than written so it cannot drift from the enum; and the **seed dataset** (#71), which
+§7.26.10 also carries.
+
+### 7.26.12 Client and UI polish (#15, #25–#29, #52, #54–#61, #66–#70, #82–#89, #92, #95)
+
+**OpenGraph/Twitter card metadata** on entity pages. **Tag and performer pickers** with usage
+counts, descriptions, thumbnails and disambiguation. **Image upload** with paste, drag-drop
+and client-side resize, plus **duplicate-image detection at upload time**. A **random entity
+button**. **Career timelines and scenes-per-year charts** for performers and studios, and a
+**worked-with co-star list**. **Export of search results** to CSV/JSON. **Per-studio edit
+templates** and **studio-default tag suggestions**. **URL-paste scraper prefill** for drafts.
+**"Matched by which fingerprint"** in the Stash app. A **Discord bot** for the edit queue.
+**Dark and high-contrast themes**, a **keyboard-navigation and ARIA audit**, **UI i18n**, a
+**mobile-responsive edit and vote flow**, and **PWA install**. A **resettable API sandbox**.
+
+Scene-level and image-level polish: a **scene duration mismatch flag** against fingerprint
+durations, a **reverse-image-search link** on covers, **face-centred crop suggestions**
+(building on the `95_image_crops` migration), **hover cards** for entities inside edit diffs,
+**short stable permalinks**, **markdown with live preview** in edit comments, **saved filters**
+on list pages, a **tag hierarchy with implied tags**, **link-type and site-icon auto-detection**
+from the domain, an **undo toast** after withdrawing your own edit, **resumable bulk fingerprint
+submit with progress**, an optional **"reason for change" chip** (source, correction,
+vandalism fix), and an **outcome digest for your own edits**.
+
+### 7.26.13 Explicitly not adopted
+
+**#100 "undo merge"** stays last. It needs redirect-table surgery and an audited inverse of a
+decision the spec treats as final — not until the redirect table has its own reconciliation
+story. **A vector/embedding store** remains rejected by measurement (§7.25.0). **Anything keyed
+on client-supplied region or device** remains rejected (§7.11: a control keyed on a value the
+client supplies is not a control). **Real-money bounties** remain rejected (§7.19). **A P2P
+swarm content layer** remains rejected (§7.19).
+
+### 7.26.14 Sequencing
+
+Ordered so each phase is independently useful and the risky item is late:
+
+| Phase | Scope | Items |
+|---|---|---|
+| A | Diff legibility and stale-edit safety | #11, #40, #41, #94 |
+| B | Form ergonomics and duplicate prevention | #1, #2, #8, #16, #17, #18, #25, #90, #91 |
+| C | Queue, deciding, and the no-tally rules | #3, #9, #10, #35, #36, #81 |
+| D | Search ergonomics and identifier search | #5, #6, #7, #24, #53, #97, #98 |
+| E | History, provenance, and moderator tools | #38, #39, #42, #43, #44, #45, #46 |
+| F | Sync and the client contract | #22, #23, #62, #73, #74 |
+| G | Ecosystem: follow, feeds, notifications, community | #19, #20, #21, #37, #50, #51, #64, #99 |
+| H | Operations and preflight | #30–#34, #71, #75, #76, #78, #79 |
+| I | UI, a11y, i18n, PWA, pickers, charts | #15, #26–#29, #52, #54–#61, #66–#70, #82–#89, #92, #95 |
+| J | Upstream-adjacent defects | #12, #13, #14 |
+
+**Phase A first** because a stale pending edit is the failure that loses an author's work
+silently, and every later phase that adds more concurrent editors makes it more likely.
+**Phase J last** despite being the cheapest, because it is not discovery work and §7.25's
+phases are the ones with schedule pressure.
+
+### 7.26.15 Verification for this section
+
+### 7.26.16 The full ledger: all 100 items, adopted or not
+
+**Every one of the 100 is listed here with a phase and a verdict, one row per item and no
+ranges.** §7.26.2–§7.26.12 grouped items by theme, and thirty of them ended up described in
+prose without their number — adopted in substance, untraceable in practice. A section that
+cannot be audited is how a list becomes "planned" and then "forgotten".
+
+`docs/plan-verify-726-ledger.py` checks this table: 100 rows, item numbers 1–100 with no gaps
+and no duplicates, exactly one row marked NOT adopted, and every adopted row carrying a phase.
+It exists because the first two versions of the check counted `#n` citations instead of table
+rows and reported 27 items missing from a table that provably contained every one of them.
+
+Phase letters are §7.26.14's. "defect" means adopted under §7.26.11 as an upstream-adjacent fix
+rather than as a feature phase.
+
+| # | Item | Phase | Verdict |
+|---|---|---|---|
+| 1 | Pre-submit duplicate check | B | adopted |
+| 2 | "N pending edits" banner | B | adopted |
+| 3 | Canned rejection reasons | C | adopted |
+| 4 | "Merged into X" banner on a redirect | D | adopted — see note (a) |
+| 5 | Search shows which alias matched | D | adopted |
+| 6 | Typo-tolerant search | D | adopted |
+| 7 | Fingerprint-hash search | D | adopted |
+| 8 | Local autosave of edit forms | B | adopted |
+| 9 | Vote queue sorted by closing / one-from-passing | C | adopted |
+| 10 | Keyboard shortcuts in the vote queue | C | adopted |
+| 11 | Plain-language diff summary | A | adopted |
+| 12 | `go:embed` degrades gracefully | defect | adopted (§2.2 already names it) |
+| 13 | README sqlite claim, role list, pnpm pin | defect | adopted (§8.2/§8.3/§8.5 already list them) |
+| 14 | Permission matrix from the role enum | defect | adopted — generated, so it cannot drift |
+| 15 | OpenGraph/Twitter card metadata | I | adopted |
+| 16 | Remaining edit-update quota | B | adopted |
+| 17 | Field-level help with examples | B | adopted |
+| 18 | Partial-date input | B | adopted |
+| 19 | Outcome digest for your own edits | G | adopted |
+| 20 | Follow a performer/studio/tag | G | adopted |
+| 21 | RSS/Atom feeds | G | adopted |
+| 22 | Fingerprint batch report | F | adopted |
+| 23 | `updated_since` filters | F | adopted |
+| 24 | Merge preview | D | adopted |
+| 25 | Inline creation of a missing entity | B | adopted |
+| 26 | Tag picker with counts and suggestions | I | adopted |
+| 27 | Performer picker with thumbnails | I | adopted |
+| 28 | Image upload: paste, drop, client resize | I | adopted |
+| 29 | Duplicate-image detection at upload | I | adopted |
+| 30 | Docker Compose with required extensions | H | adopted |
+| 31 | `doctor` preflight command | H | adopted |
+| 32 | Startup config validation | H | adopted |
+| 33 | Operator announcement banner | H | adopted |
+| 34 | Maintenance / read-only toggle | H | adopted |
+| 35 | Request-changes ping | C | adopted — comment only, tally untouched |
+| 36 | Vote reminders | C | adopted — notification only, tally untouched |
+| 37 | Comment @mentions | G | adopted |
+| 38 | Entity history timeline | E | adopted |
+| 39 | Restore this version as a new edit | E | adopted |
+| 40 | Three-way view for stale pending edits | A | adopted |
+| 41 | Auto-rebase when fields do not overlap | A | adopted |
+| 42 | Spam-domain blocklist | E | adopted |
+| 43 | Moderator user-history panel | E | adopted |
+| 44 | Per-user edit-creation rate limit | E | adopted |
+| 45 | Single-edit revert as a new edit | E | adopted — bulk rollback stays §7.24.7's |
+| 46 | CSV export of `mod_audit` | E | adopted |
+| 47 | API key UI with scopes and revoke | I | adopted — read-only scope for the Stash app |
+| 48 | Near-duplicate (pHash) panel | I | adopted |
+| 49 | "Submitted by N users" + report-wrong | I | adopted — corroboration display, not new corroboration |
+| 50 | Public contributor profile stats | G | adopted |
+| 51 | "My contributions" with acceptance rate | G | adopted |
+| 52 | Random scene / performer button | I | adopted |
+| 53 | Recently added/updated feed | D | adopted |
+| 54 | Performer career timeline | I | adopted |
+| 55 | Studio scenes-per-year chart | I | adopted |
+| 56 | "Worked with" co-star list | I | adopted |
+| 57 | Compare two performers | I | adopted |
+| 58 | CSV/JSON export of search results | I | adopted |
+| 59 | Per-studio edit templates | I | adopted |
+| 60 | Studio-default tag suggestions | I | adopted |
+| 61 | URL-paste scraper prefill | I | adopted |
+| 62 | Bulk draft endpoint | F | adopted |
+| 63 | "Matched by which fingerprint" explanation | I | adopted |
+| 64 | Webhook templates for Discord/Slack | G | adopted |
+| 65 | Discord bot for the edit queue | I | adopted |
+| 66 | Dark and high-contrast themes | I | adopted |
+| 67 | Keyboard navigation and ARIA audit | I | adopted |
+| 68 | UI i18n | I | adopted |
+| 69 | Mobile-responsive edit and vote flow | I | adopted |
+| 70 | PWA install | I | adopted |
+| 71 | Seed dataset and sample instance | H | adopted — §2.6 notes there is no local data |
+| 72 | Resettable API sandbox | I | adopted |
+| 73 | Client-facing schema changelog page | F | adopted — §4 constraint 3 makes this necessary |
+| 74 | Persisted queries and query-cost limits | F | adopted |
+| 75 | Public health/sync status page | H | adopted |
+| 76 | Prometheus metrics endpoint | H | adopted |
+| 77 | Invite quotas, expiry and tree view | H | adopted |
+| 78 | Export my data | H | adopted |
+| 79 | Account deletion with edit anonymisation | H | adopted |
+| 80 | Optional TOTP or passkey login | H | adopted — **account-level only**; §7.11 W3 puts identity binding in the auth provider |
+| 81 | Grouped review for batch tag edits | C | adopted — each edit still voted separately |
+| 82 | Scene duration mismatch flag | I | adopted |
+| 83 | Reverse-image-search link on covers | I | adopted |
+| 84 | Face-centred crop suggestions | I | adopted — builds on migration 95 |
+| 85 | Hover cards inside edit diffs | I | adopted |
+| 86 | Short stable permalinks | I | adopted |
+| 87 | Markdown with live preview in comments | I | adopted |
+| 88 | Saved filters on list pages | I | adopted |
+| 89 | Tag hierarchy / implied tags | I | adopted |
+| 90 | Live alias-conflict warning | B | adopted — §7.24.4 covers quests, not inline warnings |
+| 91 | URL normalisation before storing | B | adopted |
+| 92 | Link type and site icon auto-detected | I | adopted |
+| 93 | Undo toast after withdrawing an edit | I | adopted |
+| 94 | Image diff view | A | adopted |
+| 95 | Resumable bulk fingerprint submit | I | adopted |
+| 96 | "Reason for change" chip | I | adopted |
+| 97 | Search by pasted URL | D | adopted |
+| 98 | Sort/filter by completion score | D | adopted — the score is already built |
+| 99 | Guidelines changelog with banner | G | adopted |
+| 100 | "Undo merge" | — | **NOT adopted** — redirect-table surgery; see §7.26.13 |
+
+**Ninety-nine adopted, one not.** #100 is the only item in the owner's list this section
+declines, and §7.26.13 gives the reason.
+
+Notes on the three that needed a qualification rather than a plain adoption:
+
+**(a) #4, the "merged into X" banner, is adopted but its data depends on work not in this
+list.** Following a redirected ID needs the redirect to resolve to a named target, and the
+redirect table's provenance is not something §7.26 changes. The banner is in scope; the
+audit story behind it is a prerequisite this section does not itself deliver, and it is named
+here so Phase D does not discover that in the middle of building the banner.
+
+**(b) #80 is scoped to account-level TOTP or a passkey.** SPEC §7.11 W3 puts identity binding
+in the auth provider, so an instance-level identity control would be exactly the kind of
+control keyed on a value the client supplies. Account-level only.
+
+**(c) #49 is display, not new corroboration.** Fingerprint corroboration itself is §7.24's;
+this shows the count and adds a report-wrong flow.
+
+
+Two properties need tests rather than review, and they are the same two §9 already requires:
+
+- **No change here alters `decideEdit` or the vote tally.** A test asserting the function's
+  signature and a golden set of outcomes across the whole edit pipeline, so a future phase
+  that reaches into it fails loudly.
+- **Every adopted item is traceable.** A generated table of the 100 items against their phase,
+  their verdict, and the file or test that proves the ones already built — so "adopted" cannot
+  quietly become "planned" and then "forgotten".
 
 ## 7A. The commons half of the cross-repo alignment
 
