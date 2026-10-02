@@ -62,7 +62,7 @@ func TestNetworkStudioListsPerformersFromSubStudios(t *testing.T) {
 	// The only scene lives on the sub-studio, as it would on a real network.
 	subID := sub.UUID()
 	_, err = pt.createTestScene(&models.SceneCreateInput{
-		Date:       "2024-01-01",
+		Date:       pStr("2024-01-01"),
 		StudioID:   &subID,
 		Performers: []models.PerformerAppearanceInput{{PerformerID: performer.UUID()}},
 	})
@@ -87,7 +87,7 @@ func TestStudioPerformersStillIncludeStudiosOwnScenes(t *testing.T) {
 	// the network traversal, or a leaf studio's page goes empty.
 	studioID := studio.UUID()
 	_, err = pt.createTestScene(&models.SceneCreateInput{
-		Date:       "2024-01-01",
+		Date:       pStr("2024-01-01"),
 		StudioID:   &studioID,
 		Performers: []models.PerformerAppearanceInput{{PerformerID: performer.UUID()}},
 	})
@@ -126,7 +126,7 @@ func TestSubStudioDoesNotListSiblingStudioPerformers(t *testing.T) {
 	// The scene is on sub B only.
 	subBID := subB.UUID()
 	_, err = pt.createTestScene(&models.SceneCreateInput{
-		Date:       "2024-01-01",
+		Date:       pStr("2024-01-01"),
 		StudioID:   &subBID,
 		Performers: []models.PerformerAppearanceInput{{PerformerID: performerB.UUID()}},
 	})

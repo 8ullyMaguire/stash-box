@@ -44,7 +44,7 @@ func (s *sceneTestRunner) testCreateScene() {
 	input := models.SceneCreateInput{
 		Title:          &title,
 		Details:        &details,
-		Date:           date,
+		Date:           &date,
 		ProductionDate: &production_date,
 		Fingerprints: []models.FingerprintEditInput{
 			s.generateSceneFingerprint(nil),
@@ -82,7 +82,7 @@ func (s *sceneTestRunner) verifyCreatedScene(input models.SceneCreateInput, scen
 
 	s.compareSiteURLs(input.Urls, scene.Urls)
 
-	assert.True(s.t, bothNil(scene.Date, input.Date) || (!oneNil(scene.Date, input.Date) && input.Date == *scene.Date))
+	assert.True(s.t, bothNil(scene.Date, input.Date) || (!oneNil(scene.Date, input.Date) && *input.Date == *scene.Date))
 	assert.True(s.t, bothNil(scene.ProductionDate, input.ProductionDate) || (!oneNil(scene.ProductionDate, input.ProductionDate) && *input.ProductionDate == *scene.ProductionDate))
 	assert.True(s.t, compareFingerprints(input.Fingerprints, scene.Fingerprints))
 	assert.True(s.t, comparePerformers(input.Performers, scene.Performers))
@@ -123,7 +123,7 @@ func (s *sceneTestRunner) testUpdateScene() {
 	input := models.SceneCreateInput{
 		Title:          &title,
 		Details:        &details,
-		Date:           date,
+		Date:           &date,
 		ProductionDate: &production_date,
 		Fingerprints: []models.FingerprintEditInput{
 			// fingerprint that will be kept
@@ -525,7 +525,7 @@ func (s *sceneTestRunner) testQueryScenesByID() {
 
 	input := models.SceneCreateInput{
 		Title: &scene1Title,
-		Date:  "2020-03-02",
+		Date:  pStr("2020-03-02"),
 	}
 
 	scene1, err := s.createTestScene(&input)
@@ -600,7 +600,7 @@ func (s *sceneTestRunner) testQueryScenesByStudio() {
 	input := models.SceneCreateInput{
 		StudioID: &studio1ID,
 		Title:    &scene1Title,
-		Date:     "2020-03-02",
+		Date:     pStr("2020-03-02"),
 	}
 
 	scene1, err := s.createTestScene(&input)
@@ -676,28 +676,28 @@ func (s *sceneTestRunner) testQueryScenesByFingerprint() {
 
 	scene1, err := s.createTestScene(&models.SceneCreateInput{
 		Title:        &scene1Title,
-		Date:         "2020-03-02",
+		Date:         pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{fpA},
 	})
 	assert.NoError(s.t, err)
 
 	scene2, err := s.createTestScene(&models.SceneCreateInput{
 		Title:        &scene2Title,
-		Date:         "2020-03-02",
+		Date:         pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{fpB},
 	})
 	assert.NoError(s.t, err)
 
 	scene3, err := s.createTestScene(&models.SceneCreateInput{
 		Title:        &scene3Title,
-		Date:         "2020-03-02",
+		Date:         pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{fpA, fpB},
 	})
 	assert.NoError(s.t, err)
 
 	scene4, err := s.createTestScene(&models.SceneCreateInput{
 		Title:        &scene4Title,
-		Date:         "2020-03-02",
+		Date:         pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{},
 	})
 	assert.NoError(s.t, err)
@@ -772,7 +772,7 @@ func (s *sceneTestRunner) testQueryScenesByPerformer() {
 			},
 		},
 		Title: &scene1Title,
-		Date:  "2020-03-02",
+		Date:  pStr("2020-03-02"),
 	}
 
 	scene1, err := s.createTestScene(&input)
@@ -861,7 +861,7 @@ func (s *sceneTestRunner) testQueryScenesByTag() {
 			tag1ID,
 		},
 		Title: &scene1Title,
-		Date:  "2020-03-02",
+		Date:  pStr("2020-03-02"),
 	}
 
 	scene1, err := s.createTestScene(&input)
@@ -942,13 +942,13 @@ func (s *sceneTestRunner) testQueryScenesByCode() {
 	title3 := prefix + "scene3"
 	title4 := prefix + "scene4"
 
-	scene1, err := s.createTestScene(&models.SceneCreateInput{Title: &title1, Code: &code1, Date: "2020-01-01"})
+	scene1, err := s.createTestScene(&models.SceneCreateInput{Title: &title1, Code: &code1, Date: pStr("2020-01-01")})
 	assert.NoError(s.t, err)
-	scene2, err := s.createTestScene(&models.SceneCreateInput{Title: &title2, Code: &code2, Date: "2020-01-02"})
+	scene2, err := s.createTestScene(&models.SceneCreateInput{Title: &title2, Code: &code2, Date: pStr("2020-01-02")})
 	assert.NoError(s.t, err)
-	scene3, err := s.createTestScene(&models.SceneCreateInput{Title: &title3, Code: &code3, Date: "2020-01-03"})
+	scene3, err := s.createTestScene(&models.SceneCreateInput{Title: &title3, Code: &code3, Date: pStr("2020-01-03")})
 	assert.NoError(s.t, err)
-	scene4, err := s.createTestScene(&models.SceneCreateInput{Title: &title4, Date: "2020-01-04"})
+	scene4, err := s.createTestScene(&models.SceneCreateInput{Title: &title4, Date: pStr("2020-01-04")})
 	assert.NoError(s.t, err)
 
 	scene1ID := scene1.UUID()
@@ -1000,11 +1000,11 @@ func (s *sceneTestRunner) testQueryScenesByText() {
 	title2 := "Midnight Garden Party"
 	title3 := "Autumn Harvest Festival"
 
-	scene1, err := s.createTestScene(&models.SceneCreateInput{Title: &title1, Date: "2020-01-01"})
+	scene1, err := s.createTestScene(&models.SceneCreateInput{Title: &title1, Date: pStr("2020-01-01")})
 	assert.NoError(s.t, err)
-	scene2, err := s.createTestScene(&models.SceneCreateInput{Title: &title2, Date: "2020-01-02"})
+	scene2, err := s.createTestScene(&models.SceneCreateInput{Title: &title2, Date: pStr("2020-01-02")})
 	assert.NoError(s.t, err)
-	_, err = s.createTestScene(&models.SceneCreateInput{Title: &title3, Date: "2020-01-03"})
+	_, err = s.createTestScene(&models.SceneCreateInput{Title: &title3, Date: pStr("2020-01-03")})
 	assert.NoError(s.t, err)
 
 	scene1ID := scene1.UUID()
@@ -1251,7 +1251,7 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprints() {
 
 	input := models.SceneCreateInput{
 		Title: &title,
-		Date:  "2020-03-02",
+		Date:  pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{
 			md5Fingerprint,
 			oshashFingerprint,
@@ -1318,7 +1318,7 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
 		title := fmt.Sprintf("Phash fuzzy scene %d", i)
 		input := models.SceneCreateInput{
 			Title: &title,
-			Date:  "2020-03-02",
+			Date:  pStr("2020-03-02"),
 			Fingerprints: []models.FingerprintEditInput{
 				{
 					Algorithm: models.FingerprintAlgorithmPhash,
@@ -1669,7 +1669,7 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsMultipleMatches() {
 	}
 	input1 := models.SceneCreateInput{
 		Title: &title1,
-		Date:  "2020-03-02",
+		Date:  pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{
 			oshashFingerprint1,
 		},
@@ -1686,7 +1686,7 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsMultipleMatches() {
 	}
 	input2 := models.SceneCreateInput{
 		Title: &title2,
-		Date:  "2020-03-03",
+		Date:  pStr("2020-03-03"),
 		Fingerprints: []models.FingerprintEditInput{
 			oshashFingerprint2,
 		},
@@ -1703,7 +1703,7 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsMultipleMatches() {
 	}
 	input3 := models.SceneCreateInput{
 		Title: &title3,
-		Date:  "2020-03-04",
+		Date:  pStr("2020-03-04"),
 		Fingerprints: []models.FingerprintEditInput{
 			oshashFingerprint3,
 		},
@@ -1778,7 +1778,7 @@ func (s *sceneTestRunner) testSceneEditsBatched() {
 
 	for i, count := range want {
 		scene, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-			Date: "2020-01-01",
+			Date: pStr("2020-01-01"),
 		})
 		assert.NoError(s.t, err)
 		scenes[i] = scene

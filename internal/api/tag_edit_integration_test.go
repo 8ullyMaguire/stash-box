@@ -323,7 +323,7 @@ func (s *tagEditTestRunner) testApplyDestroyTagEdit() {
 	tagID := createdTag.UUID()
 	sceneInput := models.SceneCreateInput{
 		TagIds: []uuid.UUID{tagID},
-		Date:   "2020-03-02",
+		Date:   pStr("2020-03-02"),
 	}
 	scene, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -375,14 +375,14 @@ func (s *tagEditTestRunner) testApplyMergeTagEdit() {
 	// Scene with tag from both source and target, should not cause db unique error
 	sceneInput := models.SceneCreateInput{
 		TagIds: []uuid.UUID{mergeSource2.UUID(), mergeTarget.UUID()},
-		Date:   "2020-03-02",
+		Date:   pStr("2020-03-02"),
 	}
 	scene1, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
 
 	sceneInput = models.SceneCreateInput{
 		TagIds: []uuid.UUID{mergeSource1.UUID(), mergeSource2.UUID()},
-		Date:   "2020-03-02",
+		Date:   pStr("2020-03-02"),
 	}
 	scene2, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)

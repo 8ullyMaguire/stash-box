@@ -476,7 +476,7 @@ func (s *userTestRunner) testDestroyUserRetainsFingerprints() {
 	soleTitle := s.generateSceneName()
 	soleScene, err := s.createTestScene(&models.SceneCreateInput{
 		Title:        &soleTitle,
-		Date:         "2020-03-02",
+		Date:         pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{},
 	})
 	assert.NoError(s.t, err)
@@ -516,7 +516,7 @@ func (s *userTestRunner) testDestroyUserRetainsFingerprints() {
 	sharedTitle := s.generateSceneName()
 	sharedScene, err := s.createTestScene(&models.SceneCreateInput{
 		Title:        &sharedTitle,
-		Date:         "2020-03-02",
+		Date:         pStr("2020-03-02"),
 		Fingerprints: []models.FingerprintEditInput{},
 	})
 	assert.NoError(s.t, err)

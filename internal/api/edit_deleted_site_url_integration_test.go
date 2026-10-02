@@ -46,7 +46,7 @@ func TestEditWithURLOfDeletedSiteDoesNotBreakQuery(t *testing.T) {
 
 	scene, err := admin.createTestScene(&models.SceneCreateInput{
 		Title: pStr(admin.generateSceneName()),
-		Date:  "2024-01-01",
+		Date:  pStr("2024-01-01"),
 	})
 	require.NoError(t, err)
 	sceneID := scene.UUID()
@@ -128,7 +128,7 @@ func TestEditWithURLOfLiveSiteStillResolves(t *testing.T) {
 
 	scene, err := admin.createTestScene(&models.SceneCreateInput{
 		Title: pStr(admin.generateSceneName()),
-		Date:  "2024-01-01",
+		Date:  pStr("2024-01-01"),
 	})
 	require.NoError(t, err)
 	sceneID := scene.UUID()

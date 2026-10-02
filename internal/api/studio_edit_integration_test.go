@@ -372,7 +372,7 @@ func (s *studioEditTestRunner) testApplyDestroyStudioEdit() {
 	studioID := createdStudio.UUID()
 	sceneInput := models.SceneCreateInput{
 		StudioID: &studioID,
-		Date:     "2020-03-02",
+		Date:     pStr("2020-03-02"),
 	}
 	scene, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -424,7 +424,7 @@ func (s *studioEditTestRunner) testApplyMergeStudioEdit() {
 	mergeTargetID := mergeTarget.UUID()
 	sceneInput := models.SceneCreateInput{
 		StudioID: &mergeTargetID,
-		Date:     "2020-03-02",
+		Date:     pStr("2020-03-02"),
 	}
 	scene1, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -432,7 +432,7 @@ func (s *studioEditTestRunner) testApplyMergeStudioEdit() {
 	mergeSource1ID := mergeSource1.UUID()
 	sceneInput = models.SceneCreateInput{
 		StudioID: &mergeSource1ID,
-		Date:     "2020-03-02",
+		Date:     pStr("2020-03-02"),
 	}
 	scene2, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)

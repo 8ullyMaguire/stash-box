@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"github.com/stashapp/stash-box/internal/config"
 	"testing"
 
 	"github.com/gofrs/uuid"
@@ -308,6 +309,20 @@ func TestEveryEntityTypeScores(t *testing.T) {
 // fixture query. Reaching for a `CreatePerformerAlias` would have been the fourth
 // invented query name in this phase.)
 func TestEveryScoredColumnIsDistinguishable(t *testing.T) {
+	// THE INSTANCE IS TOLD NOT TO REQUIRE A DATE, for this test only.
+	//
+	// Every scene here is built deliberately MISSING a field, so the scorer can be shown to tell "absent"
+	// from "present". With `require_scene_date` at its default of true, those undated scenes are refused at
+	// the service boundary and the test never reaches the behaviour it is about.
+	//
+	// NOT GIVING THE SCENES A DATE, which is the tempting fix: this test's whole subject is that a scene
+	// missing `date` scores differently from one that has it, so supplying dates would make the two
+	// indistinguishable and the test would go green while asserting nothing. The flag is the right lever
+	// because it is exactly the instance policy being varied.
+	previous := config.C.RequireSceneDate
+	config.C.RequireSceneDate = false
+	t.Cleanup(func() { config.C.RequireSceneDate = previous })
+
 	s := completionService(t)
 	admin := asAdmin(t)
 

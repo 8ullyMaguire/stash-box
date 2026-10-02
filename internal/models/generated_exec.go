@@ -10809,7 +10809,20 @@ input SceneCreateInput {
   title: String
   details: String
   urls: [URLInput!]
-  date: String!
+  """
+  The scene date. OPTIONAL unless the instance sets ` + "`" + `require_scene_date` + "`" + `.
+
+  NULLABLE IN THE SCHEMA ALWAYS, and REQUIRED OR NOT BY CONFIG. The alternative — two input types, or a
+  schema the operator edits — would make "another admin wants a different configuration" a deploy rather
+  than a setting. The service enforces the required case with a sentence that names the flag, which is a
+  better error than a bare GraphQL "required type String! was not provided".
+
+  A partial date is accepted: ` + "`" + `YYYY` + "`" + `, ` + "`" + `YYYY-MM` + "`" + ` or ` + "`" + `YYYY-MM-DD` + "`" + `. An ABSENT date is also accepted, because
+  ` + "`" + `ParsePartialDate` + "`" + ` already returns an empty PartialDate for nil and for blank — the storage layer permits
+  NULL too (` + "`" + `"date" date` + "`" + `, no NOT NULL in 01_initial), and 1,104,375 of the live instance's scenes carry one
+  without difficulty.
+  """
+  date: String
   production_date: String
   studio_id: ID
   performers: [PerformerAppearanceInput!]
@@ -48458,7 +48471,7 @@ func (ec *executionContext) unmarshalInputSceneCreateInput(ctx context.Context, 
 			it.Urls = data
 		case "date":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("date"))
-			data, err := ec.unmarshalNString2string(ctx, v)
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
 			if err != nil {
 				return it, err
 			}

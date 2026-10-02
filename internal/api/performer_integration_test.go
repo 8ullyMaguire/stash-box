@@ -726,7 +726,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 	sceneTitle := s.generateSceneName()
 	_, err = s.createTestScene(&models.SceneCreateInput{
 		Title: &sceneTitle,
-		Date:  sceneDate,
+		Date:  &sceneDate,
 		Performers: []models.PerformerAppearanceInput{
 			{
 				PerformerID: performerWithScenes.UUID(),
@@ -937,7 +937,7 @@ func (s *performerTestRunner) testQueryPerformersSharedSceneCountSort() {
 		title := s.generateSceneName()
 		_, err := s.createTestScene(&models.SceneCreateInput{
 			Title:      &title,
-			Date:       "2020-01-15",
+			Date:       pStr("2020-01-15"),
 			Performers: appearances,
 		})
 		assert.NoError(s.t, err)

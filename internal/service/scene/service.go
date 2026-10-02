@@ -383,7 +383,41 @@ func (s *Scene) LoadURLs(ctx context.Context, ids []uuid.UUID) ([][]models.URL, 
 
 // Mutations
 
+// ErrSceneDateRequired is returned when an instance sets `require_scene_date` and a scene arrives with no
+// date.
+//
+// NAMED, AND IT NAMES THE FLAG, because the two errors a caller can now get here are genuinely different
+// and a caller needs to tell them apart: a MALFORMED date is a typo and `ParsePartialDate` reports it with
+// the offending character, while a MISSING date is an operator's policy. Telling someone their date is
+// invalid when they simply left it blank — or that it is required when they meant to type one — wastes
+// their time.
+//
+// BEFORE the UUID is spent and before the transaction opens, so a rejected scene costs nothing and writes
+// nothing.
+var ErrSceneDateRequired = errors.New("this instance requires a date on every scene (config `require_scene_date`); " +
+	"an admin can allow undated scenes, and a partial date such as 2024 or 2024-07 is enough")
+
 func (s *Scene) Create(ctx context.Context, input models.SceneCreateInput) (*models.Scene, error) {
+	// Only when the operator requires a date. The DEFAULT is required, so this preserves the behaviour every
+	// existing instance has — an instance is not loosened by being upgraded.
+	//
+	// "ABSENT" MEANS NIL OR BLANK AFTER TRIMMING, not merely nil: a form that posts an empty string has not
+	// supplied a date, and rejecting `""` while accepting `nil` would make the rule depend on how the client
+	// chose to express "nothing".
+	//
+	// NOT CHECKED HERE: whether the date is WELL FORMED. `ParsePartialDate` owns that, and conflating the two
+	// would turn a typo into a policy error.
+	//
+	// `date` IS A `*string` — gqlgen generates a pointer for a NULLABLE String, which is why the schema
+	// change was necessary at all: with `String!` GraphQL rejects a missing field before this code runs.
+	// Nullable is what lets the SERVICE decide, which is what the flag needs.
+	//
+	// "ABSENT" IS NIL OR BLANK-AFTER-TRIM, because a client may express "no date" either way and a rule
+	// that depended on which one it chose would be a rule nobody could satisfy reliably.
+	if err := CheckSceneDateRequired(input.Date); err != nil {
+		return nil, err
+	}
+
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, err
@@ -1058,4 +1092,35 @@ func (s *Scene) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.Scene, 
 		func(scene queries.Scene) uuid.UUID { return scene.ID },
 		converter.SceneToModelPtr,
 	)
+}
+
+// CheckSceneDateRequired refuses a scene with no date when the instance requires one.
+//
+// EXTRACTED SO IT CAN BE TESTED WITHOUT A DATABASE, and because the condition is worth naming: "the
+// operator's policy" and "is a date even present" are different questions, and a caller needs the error to
+// say which one it failed. The first version of this was inlined at the top of `Create`, where testing it
+// meant building a whole Scene with a live pool — a unit test that breaks for reasons unrelated to what it
+// checks.
+//
+// A PARTIAL DATE IS A DATE. `2024` and `2024-07` satisfy the requirement, which is what the partial-date
+// support (#14) is for; refusing them would contradict it and would be the complaint a real contributor
+// files.
+//
+// NOT A FORMAT CHECK. A malformed date is `ParsePartialDate`'s business. Conflating "you left it blank" with
+// "you typed it wrong" would send the caller looking in the wrong place — and would make the flag look like
+// a validator, which it is not.
+//
+// `date` is a `*string` because the schema field is nullable. NIL AND BLANK ARE BOTH ABSENT: a client may
+// express "no date" either way, and a rule that depended on which one it picked would be a rule nobody
+// could satisfy reliably.
+func CheckSceneDateRequired(date *string) error {
+	if !config.GetRequireSceneDate() {
+		return nil
+	}
+
+	if date != nil && strings.TrimSpace(*date) != "" {
+		return nil
+	}
+
+	return ErrSceneDateRequired
 }

@@ -59,7 +59,7 @@ func (s *sceneEditTestRunner) testModifySceneEdit() {
 	sceneCreateInput := models.SceneCreateInput{
 		Title:          &existingTitle,
 		Details:        &existingDetails,
-		Date:           "2020-03-02",
+		Date:           pStr("2020-03-02"),
 		ProductionDate: &existingProductionDate,
 	}
 	createdScene, err := s.createTestScene(&sceneCreateInput)
@@ -191,7 +191,7 @@ func (s *sceneEditTestRunner) testMergeSceneEdit() {
 	existingProductionDate := "2020-03-01"
 	sceneCreateInput := models.SceneCreateInput{
 		Title:          &existingName,
-		Date:           "2020-03-02",
+		Date:           pStr("2020-03-02"),
 		ProductionDate: &existingProductionDate,
 	}
 	createdPrimaryScene, err := s.createTestScene(&sceneCreateInput)
@@ -265,7 +265,7 @@ func (s *sceneEditTestRunner) testApplyModifySceneEdit() {
 				SiteID: site.ID,
 			},
 		},
-		Date:           "2020-03-02",
+		Date:           pStr("2020-03-02"),
 		ProductionDate: &productionDate,
 	}
 	createdScene, err := s.createTestScene(&sceneCreateInput)
@@ -358,7 +358,7 @@ func (s *sceneEditTestRunner) testApplyDestroySceneEdit() {
 	assert.NoError(s.t, err)
 
 	sceneInput := &models.SceneCreateInput{
-		Date:     "2020-03-02",
+		Date:     pStr("2020-03-02"),
 		ImageIds: []uuid.UUID{image.ID},
 		Fingerprints: []models.FingerprintEditInput{
 			s.generateSceneFingerprint(nil),

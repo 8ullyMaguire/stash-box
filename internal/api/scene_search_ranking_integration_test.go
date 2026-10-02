@@ -142,7 +142,7 @@ func TestSceneSearchRankingRegressions(t *testing.T) {
 		title := sc.Title
 		input := &models.SceneCreateInput{
 			Title:      &title,
-			Date:       sc.Date,
+			Date:       &sc.Date,
 			StudioID:   &studioID,
 			Performers: performers,
 		}

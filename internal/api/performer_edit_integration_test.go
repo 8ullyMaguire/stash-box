@@ -520,7 +520,7 @@ func (s *performerEditTestRunner) testApplyModifyPerformerWithoutAliases() {
 		Performers: []models.PerformerAppearanceInput{
 			sceneAppearance,
 		},
-		Date: "2020-01-02",
+		Date: pStr("2020-01-02"),
 	}
 	scene, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -582,7 +582,7 @@ func (s *performerEditTestRunner) testApplyModifyPerformerWithAliases() {
 		Performers: []models.PerformerAppearanceInput{
 			sceneAppearance,
 		},
-		Date: "2020-01-02",
+		Date: pStr("2020-01-02"),
 	}
 	scene, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -687,7 +687,7 @@ func (s *performerEditTestRunner) testApplyDestroyPerformerEdit() {
 	}
 	sceneInput := models.SceneCreateInput{
 		Performers: []models.PerformerAppearanceInput{appearance},
-		Date:       "2020-03-02",
+		Date:       pStr("2020-03-02"),
 	}
 	scene, _ := s.createTestScene(&sceneInput)
 
@@ -753,7 +753,7 @@ func (s *performerEditTestRunner) testApplyMergePerformerEdit() {
 			mergeSource2Appearance,
 			mergeTargetAppearance,
 		},
-		Date: "2020-02-03",
+		Date: pStr("2020-02-03"),
 	}
 	scene1, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -763,7 +763,7 @@ func (s *performerEditTestRunner) testApplyMergePerformerEdit() {
 			mergeSource1Appearance,
 			mergeSource2Appearance,
 		},
-		Date: "2020-03-02",
+		Date: pStr("2020-03-02"),
 	}
 	scene2, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)
@@ -885,7 +885,7 @@ func (s *performerEditTestRunner) testApplyMergePerformerEditWithoutAlias() {
 		Performers: []models.PerformerAppearanceInput{
 			mergeSourceAppearance,
 		},
-		Date: "2020-03-02",
+		Date: pStr("2020-03-02"),
 	}
 	scene, err := s.createTestScene(&sceneInput)
 	assert.NoError(s.t, err)

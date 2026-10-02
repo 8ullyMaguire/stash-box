@@ -65,7 +65,7 @@ func TestFavoriteNetworkIncludesSubStudioSceneEdits(t *testing.T) {
 	subID := sub.UUID()
 	scene, err := pt.createTestScene(&models.SceneCreateInput{
 		Title:    pStr(pt.generateSceneName()),
-		Date:     "2024-01-01",
+		Date:     pStr("2024-01-01"),
 		StudioID: &subID,
 	})
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func TestFavoriteNetworkDoesNotIncludeUnrelatedStudioEdits(t *testing.T) {
 	otherID := other.UUID()
 	otherScene, err := pt.createTestScene(&models.SceneCreateInput{
 		Title:    pStr(pt.generateSceneName()),
-		Date:     "2024-01-01",
+		Date:     pStr("2024-01-01"),
 		StudioID: &otherID,
 	})
 	require.NoError(t, err)
@@ -135,7 +135,7 @@ func TestFavoriteNetworkDoesNotIncludeUnrelatedStudioEdits(t *testing.T) {
 	subID := sub.UUID()
 	subScene, err := pt.createTestScene(&models.SceneCreateInput{
 		Title:    pStr(pt.generateSceneName()),
-		Date:     "2024-01-01",
+		Date:     pStr("2024-01-01"),
 		StudioID: &subID,
 	})
 	require.NoError(t, err)

@@ -123,6 +123,44 @@ type config struct {
 	// changes it. See TestTheThemeSliderDefaultSitsBelowTheCap.
 	ThemeDefault float64 `mapstructure:"theme_default"`
 
+	// Whether a scene MUST carry a date (the pre-2026-10 behaviour), and whether it must carry a studio.
+	//
+	// TRUE BY DEFAULT, and that is the load-bearing decision: an instance is not loosened by being
+	// upgraded. An admin who accepts undated and studio-less scenes sets these false; an admin who does not
+	// is unaffected.
+	//
+	// MEASURED BEFORE BEING WRITTEN, because the request ("I think those are required fields") turned out
+	// to be half right and the difference mattered:
+	//
+	//   * `RequireSceneDate` is genuinely still enforced — but ONLY by the `String!` on
+	//     SceneCreateInput.date. The column is `"date" date` with no NOT NULL, and
+	//     `scene.ParsePartialDate` already returns an empty PartialDate for nil and for blank. So this
+	//     relaxes a schema type and a service check, and needs NO migration.
+	//   * `RequireSceneStudio` is ALREADY effectively off: `"studio_id" uuid` is nullable with
+	//     `ON DELETE SET NULL`, and every one of the live instance's 1,104,375 scenes has studio_id NULL.
+	//     Nothing enforces it today. The flag exists so the requirement can be expressed rather than
+	//     removed, but nothing in the service consults it yet and the comment says so.
+	//
+	// WHY THE SCHEMA FIELD IS NULLABLE REGARDLESS. gqlgen generates one input type, so `date: String`
+	// serves both settings and the REQUIRED case is enforced in the service. That way the operator's
+	// choice is a setting rather than a schema edit, and the error can name the flag instead of being a
+	// bare GraphQL validation message with no explanation.
+	RequireSceneDate   bool `mapstructure:"require_scene_date"`
+	RequireSceneStudio bool `mapstructure:"require_scene_studio"`
+
+	// Whether ANONYMOUS visitors may read metadata, browse and search (the public-access mode).
+	//
+	// OFF BY DEFAULT, and that is the load-bearing decision. Granting anonymous READ by default would
+	// turn every existing instance public on upgrade -- no admin action, no warning, and a change of
+	// posture for operators who never asked for it. An admin who wants a public instance sets this; an
+	// admin who does not is unaffected, which is what makes the flag safe to ship.
+	//
+	// WHAT IT DOES AND DOES NOT GRANT. READ only. Anonymous visitors see metadata, browse and search;
+	// they cannot create, edit, vote or moderate, and registering is what grants those. READ is matched
+	// by EQUALITY in auth.IsRole rather than granted as a higher role, because RoleEnum.Implies walks UP
+	// the ladder -- so anything above READ here would be a write.
+	PublicAccess bool `mapstructure:"public_access"`
+
 	// Require the TagRole or Admin to edit tags
 	RequireTagRole bool `mapstructure:"require_tag_role"`
 	// Show the genital attribute fields on performers. Disabled by default. An
@@ -227,6 +265,13 @@ var C = &config{
 	ThemeGMax:               DefaultThemeGMax,
 	EditPendingQuota:        DefaultEditPendingQuota,
 	ThemeDefault:            DefaultThemeDefault,
+	// Date and studio stay REQUIRED by default: an instance is not loosened by being upgraded.
+	// See the RequireSceneDate comment for what each one actually governs today.
+	RequireSceneDate:   true,
+	RequireSceneStudio: true,
+	// Anonymous read is OFF: an instance is not made public by being upgraded. This default is the
+	// difference between a flag and a posture change -- see the PublicAccess field comment.
+	PublicAccess: false,
 	// Upstream #1269: genital attributes are opt-in per instance. The default stays
 	// false because the feature is not what every instance wants exposed.
 	EnableGenitalAttributes: false,
@@ -269,6 +314,30 @@ func GetHTTPUpgrade() bool {
 
 func GetIsProduction() bool {
 	return C.IsProduction
+}
+
+// GetRequireSceneDate reports whether a scene must carry a date.
+func GetRequireSceneDate() bool {
+	return C.RequireSceneDate
+}
+
+// GetRequireSceneStudio reports whether a scene must carry a studio.
+//
+// CURRENTLY UNREFERENCED BY ANY ENFORCEMENT, and deliberately so: nothing has ever required a studio on
+// this instance (the column is nullable, `ON DELETE SET NULL`, and every existing scene has NULL). The
+// accessor exists so an admin can express the requirement the day there is code to enforce it, rather than
+// the flag reading as an enforcement that silently is not one.
+func GetRequireSceneStudio() bool {
+	return C.RequireSceneStudio
+}
+
+// GetPublicAccess reports whether ANONYMOUS visitors may read metadata, browse and search.
+//
+// An accessor rather than letting callers read `config.C` directly, because `auth.IsRole` needs this and
+// `auth` should not depend on config's internals -- the same one-line accessor the other
+// instance-governance settings use.
+func GetPublicAccess() bool {
+	return C.PublicAccess
 }
 
 // GetRequireInvite returns true if new users cannot register without an invite

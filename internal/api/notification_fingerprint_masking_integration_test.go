@@ -67,7 +67,7 @@ func TestSceneEditNotificationKeepsFingerprintTypeWhenAlsoFavorited(t *testing.T
 	studioID := studio.UUID()
 	scene, err := admin.createTestScene(&models.SceneCreateInput{
 		Title:      pStr(pt.generateSceneName()),
-		Date:       "2024-01-01",
+		Date:       pStr("2024-01-01"),
 		StudioID:   &studioID,
 		Performers: []models.PerformerAppearanceInput{{PerformerID: performer.UUID()}},
 	})

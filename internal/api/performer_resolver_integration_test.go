@@ -116,7 +116,7 @@ func (s *performerResolverTestRunner) testPerformerSceneCount() {
 	// Create a scene with this performer
 	performerID := performer.ID
 	scene, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-		Date: "2020-01-01",
+		Date: pStr("2020-01-01"),
 		Performers: []models.PerformerAppearanceInput{
 			{
 				PerformerID: performerID,
@@ -152,7 +152,7 @@ func (s *performerResolverTestRunner) testPerformerSceneCountBatched() {
 
 		for range count {
 			_, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-				Date:       "2020-01-01",
+				Date:       pStr("2020-01-01"),
 				Performers: []models.PerformerAppearanceInput{{PerformerID: performer.ID}},
 			})
 			assert.NoError(s.t, err)
@@ -180,7 +180,7 @@ func (s *performerResolverTestRunner) testPerformerScenes() {
 
 	// Create two scenes with this performer
 	scene1, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-		Date: "2020-01-01",
+		Date: pStr("2020-01-01"),
 		Performers: []models.PerformerAppearanceInput{
 			{PerformerID: performerID},
 		},
@@ -188,7 +188,7 @@ func (s *performerResolverTestRunner) testPerformerScenes() {
 	assert.NoError(s.t, err)
 
 	scene2, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-		Date: "2020-02-02",
+		Date: pStr("2020-02-02"),
 		Performers: []models.PerformerAppearanceInput{
 			{PerformerID: performerID},
 		},
@@ -355,7 +355,7 @@ func (s *performerResolverTestRunner) createSceneWithPerformers(date string, per
 		performers[i] = models.PerformerAppearanceInput{PerformerID: id}
 	}
 	scene, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-		Date:       date,
+		Date:       &date,
 		Performers: performers,
 	})
 	assert.NoError(s.t, err)
@@ -402,7 +402,7 @@ func (s *performerResolverTestRunner) testPerformerStudios() {
 	// Create scenes with this performer at different studios
 	// Scene at studio1
 	_, err = s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-		Date:     "2020-01-01",
+		Date:     pStr("2020-01-01"),
 		StudioID: &studio1.ID,
 		Performers: []models.PerformerAppearanceInput{
 			{PerformerID: performerID},
@@ -412,7 +412,7 @@ func (s *performerResolverTestRunner) testPerformerStudios() {
 
 	// Scene at studio2
 	_, err = s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
-		Date:     "2020-02-02",
+		Date:     pStr("2020-02-02"),
 		StudioID: &studio2.ID,
 		Performers: []models.PerformerAppearanceInput{
 			{PerformerID: performerID},

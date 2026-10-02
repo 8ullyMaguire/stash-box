@@ -326,9 +326,14 @@ func SceneCreateInputToScene(input models.SceneCreateInput) models.Scene {
 	}
 
 	return models.Scene{
-		Title:          input.Title,
-		Details:        input.Details,
-		Date:           &input.Date,
+		Title:   input.Title,
+		Details: input.Details,
+		// PASSED THROUGH, NOT ADDRESSED. `Date` was `*string` while the input was `string`, so this read
+		// `&input.Date`. A nullable `date: String` in the schema makes the input a `*string` too, so taking
+		// its address would produce `**string`. Passing it straight through also means a genuinely absent
+		// date stays NIL in the model rather than becoming a pointer to an empty string — which is the
+		// difference between "no date" and "a date that happens to be blank".
+		Date:           input.Date,
 		ProductionDate: input.ProductionDate,
 		StudioID:       studioID,
 		Duration:       input.Duration,

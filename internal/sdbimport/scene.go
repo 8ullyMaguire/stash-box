@@ -109,17 +109,31 @@ func (s Scene) ToSceneInput(r *Resolver, st *Stats) SceneInput {
 	}
 
 	// Date resolution.
+	//
+	// ADDRESSES TAKEN, NOT ASSIGNED: `SceneCreateInput.Date` became a `*string` when the schema field went
+	// nullable, so each computed value is assigned by reference. The nil-ness this introduces is
+	// meaningful — nil means "we never set one", which is distinct from a pointer to `unknownDate` meaning
+	// "the source had a date field and it was not a date".
+	//
+	// THE IMPORTER IS DELIBERATELY NOT SUBJECT TO `require_scene_date`. It is not a GraphQL create: it
+	// imports what the source database holds, and a source row with no usable date is a real row that must
+	// import as undated rather than be refused. Refusing here would turn a permissive import policy into a
+	// hard gate that no admin asked for, and the failure would surface as a dropped row in someone else's
+	// database.
 	switch {
 	case s.ReleaseDate != nil && ValidDate(*s.ReleaseDate):
-		in.Date = *s.ReleaseDate
+		in.Date = s.ReleaseDate
 		if s.ProductionDate != nil && ValidDate(*s.ProductionDate) {
 			in.ProductionDate = s.ProductionDate
 		}
 	case s.ProductionDate != nil && ValidDate(*s.ProductionDate):
-		in.Date = *s.ProductionDate
+		in.Date = s.ProductionDate
 		st.drop("scene.date", "used production_date (no usable release_date)")
 	default:
-		in.Date = unknownDate
+		// The sentinel is assigned as a fresh variable so the pointer is stable and does not alias the
+		// package-level constant's storage.
+		marker := unknownDate
+		in.Date = &marker
 		st.drop("scene.date", "no usable date on source record")
 	}
 

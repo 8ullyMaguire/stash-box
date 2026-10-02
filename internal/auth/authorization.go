@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"github.com/stashapp/stash-box/internal/config"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
@@ -30,6 +31,22 @@ func GetCurrentUser(ctx context.Context) *AuthUser {
 }
 
 func IsRole(ctx context.Context, requiredRole models.RoleEnum) bool {
+	// PUBLIC-ACCESS MODE: an ANONYMOUS request carries READ when the operator has enabled it.
+	//
+	// HERE AND NOT IN THE MIDDLEWARE, because this is the single chokepoint every `@hasRole` directive
+	// already passes through. In middleware the grant would be invisible at the call site, so a future
+	// field marked `@hasRole(READ)` would silently become public without anyone deciding it should.
+	//
+	// THE ANONYMITY TEST IS "NO USER", NOT "NO ROLES". A nil ContextRoles can also mean a real user whose
+	// roles have not been resolved yet, and granting READ there would hand out elevated access on a cache
+	// miss. Only a request with no authenticated user at all is anonymous.
+	//
+	// READ ONLY, matched by equality. `Implies` walks UP the ladder, so a higher role here would grant
+	// writes to anonymous callers. TestAnonymousPublicAccessGrantsReadOnly fails if that ever changes.
+	if GetCurrentUser(ctx) == nil && config.GetPublicAccess() && requiredRole == models.RoleEnumRead {
+		return true
+	}
+
 	var roles []models.RoleEnum
 
 	roleCtxVal := ctx.Value(ContextRoles)
