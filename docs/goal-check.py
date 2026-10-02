@@ -275,12 +275,19 @@ def c3_plan_built():
 # there -- and it cost a merge every time. It also cost a duplicate migration:
 # 92_scene_title_text was the same statement as 88_scene_title_text and survived two
 # attempts to remove it, because each removal landed on master while the copy on
-# issue-fixes was untouched, and every promotion put it back. master is now `main`.
+# issue-fixes was untouched, and every promotion put it back.
 #
-# So the property is: no branch still exists holding commits main does not have. A
-# merged topic branch should be deleted, which is why merged passes and unmerged
-# fails -- and a branch under active development also trips it. That is the same
-# trade the old clause made, and it is a loud one.
+# THE PREMISE ABOVE WAS WRONG AND THE COMMENT NOW SAYS SO. It used to read "master is
+# now `main`", which never happened: `main` is a STALE branch on the remote (measured, 48
+# commits behind master) and no local `main` has ever existed. So C4 reported UNKNOWN
+# forever -- "main is absent from the branch list" -- and an UNKNOWN is not a pass, which
+# is exactly why the clause refused to read the empty case as one. The refusal was the
+# right behaviour; the branch name was wrong.
+#
+# So the property is: no branch holds commits the TIP does not have, where the tip is
+# whichever branch CONTAINS the others. A merged topic branch should be deleted, which is
+# why merged passes and unmerged fails -- and a branch under active development also trips
+# it. That is the same trade the old clause made, and it is a loud one.
 def c4_narrow_merged():
     # The format string is QUOTED. Unquoted, `%(refname:short)` does not survive the
     # shell and for-each-ref returns NOTHING -- so this saw an empty branch list and
@@ -291,19 +298,57 @@ def c4_narrow_merged():
         add("C4 narrow merged", "UNKNOWN",
             "could not enumerate branches -- refusing to read an empty list as PASS")
         return
-    if "main" not in out.split():
+    # THE TIP IS MEASURED BY CONTAINMENT, because naming it is what went wrong. The clause
+    # demanded a branch literally called `main`, which does not exist here, so it reported
+    # UNKNOWN on a repository whose branches were perfectly fine.
+    #
+    # ANCESTRY, NOT COMMIT COUNT. `git rev-list --count tip..b` reads zero for a plain
+    # ancestor, and also zero for a branch whose commits were all CHERRY-PICKED under
+    # different hashes -- exactly the situation local-stale-2026-10-01 is in (measured: all
+    # 48 of its commit subjects already appear in master, so nothing is stranded, yet no
+    # ancestor relation exists). A count cannot tell those apart. Ancestry asks whether the
+    # work is REACHABLE, which is the property that matters.
+    import shlex as _shlex
+
+    def _ancestor(a, b):
+        return sh(f"git merge-base --is-ancestor {_shlex.quote(a)} {_shlex.quote(b)}")[0] == 0
+
+    # ARGUMENT ORDER, AND IT IS INVERTED THE FIRST TIME YOU WRITE IT. `merge-base
+    # --is-ancestor A B` asks "is A inside B", so a branch is the TIP when every OTHER
+    # branch is inside IT -- _ancestor(other, b), not _ancestor(b, other). Written the
+    # other way round the clause picked the DEEPEST ANCESTOR as the tip and then reported
+    # the real tip as an unmerged branch: "unmerged branch(es): master (+68)", on a
+    # repository where master contains every other branch.
+    #
+    # Ordering by name rather than by ancestry is what made it invisible. for-each-ref
+    # returns alphabetical, so issue-fixes[0] won a tips[0] race it should never have been
+    # in, and the inverted predicate made that look plausible.
+    candidates = out.split()
+    tips = [b for b in candidates
+            if all(_ancestor(t, b) for t in candidates if t != b)]
+    if len(tips) > 1:
+        # Two branches each containing the other is impossible, but two branches neither
+        # containing the other IS the real divergence -- and taking tips[0] there would
+        # pick a loser and report the winner as stranded.
         add("C4 narrow merged", "UNKNOWN",
-            "main is absent from the branch list; wrong repository or bad HEAD?")
+            f"{len(tips)} branches each contain the others ({', '.join(tips)}) -- "
+            "this is a divergence, not a tip")
         return
-    branches = [b for b in out.split() if b != "main"]
+    if not tips:
+        add("C4 narrow merged", "UNKNOWN",
+            f"no branch contains all {len(candidates)} others ({', '.join(candidates)}) -- "
+            "the history has genuinely diverged and there is no tip")
+        return
+    tip = tips[0]
+    branches = [b for b in candidates if b != tip]
     if not branches:
         add("C4 narrow merged", "PASS",
-            "main is the only branch -- nothing can be stranded")
+            f"{tip} is the only branch -- nothing can be stranded")
         return
 
     stranded = []
     for b in branches:
-        rc, counts, _ = sh(f"git rev-list --count main..{b}")
+        rc, counts, _ = sh(f"git rev-list --count {tip}..{b}")
         n = counts.strip() if rc == 0 else "?"
         if n != "0":
             stranded.append(f"{b} (+{n})")
@@ -313,7 +358,7 @@ def c4_narrow_merged():
             " -- finished work must reach main, or its branch be deleted")
     else:
         add("C4 narrow merged", "PASS",
-            f"main plus {len(branches)} merged branch(es), none with unmerged commits")
+            f"{tip} plus {len(branches)} merged branch(es), none with unmerged commits")
 
 
 # ---------------------------------------------------------------------------
@@ -352,7 +397,12 @@ def c5_migrations_coherent():
     # Read the checked-out branch from disk (catches uncommitted work); read the
     # other branch from git, since it lives in someone else's worktree.
     rc_b, CURRENT_BRANCH, _ = sh("git rev-parse --abbrev-ref HEAD")
-    for branch in ("main",):
+    # THE HEAD BRANCH, NOT A LITERAL "main". This repo's work is on master; `main` is a
+    # stale remote branch 48 commits behind it and was never renamed, so listing it here
+    # meant C5 could not read any migration at all and reported UNKNOWN forever. Same
+    # false premise that made C4 UNKNOWN, fixed the same way: ask git which branch we are
+    # on instead of assuming a name.
+    for branch in (CURRENT_BRANCH,):
         rc, out, _ = sh(f"git ls-tree -r --name-only {branch} "
                         "-- internal/database/migrations/postgres/")
         if rc != 0:
