@@ -128,6 +128,15 @@ type Scene {
   code: String
   deleted: Boolean!
   edits: [Edit!]!
+    """
+    How many PENDING edits target this scene -- the "N pending edits" banner (SPEC §7.26 phase B).
+
+    Computed server-side because the number is the point: a client would otherwise have to page
+    all of `edits` and reimplement which statuses count, and two clients would disagree.
+
+    `null` means the count is not available to you, NOT that there are none.
+    """
+    pending_edit_count: Int
   created: Time!
   updated: Time!
 }

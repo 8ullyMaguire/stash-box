@@ -345,3 +345,21 @@ input AmendItemRemoval {
     """Indices to remove from the array"""
     indices: [Int!]!
 }
+extend type Query {
+  """
+  How many of the calling user's PENDING edits already target a scene.
+
+  The form's half of the "N pending edits" banner (SPEC §7.26 phase B), and deliberately a SEPARATE
+  query from `Scene.pending_edit_count` rather than another field. They answer different questions:
+  the field is the size of the queue on this entity, and this is how much of it is the author's own
+  work. An author with two of their own pending edits on a scene that has eight from everyone else
+  needs to see both, and a client that derived one from the other would be wrong in a way that is
+  hard to notice.
+
+  Requires `READ` rather than `WRITE` because the count reveals the caller's OWN edits and nothing
+  else: it says nothing about anyone else's work, so a reader who can already see the scene can
+  infer a lower bound. Authorising on `WRITE` would hide a helpful hint from exactly the readers
+  least likely to make the mistake it prevents.
+  """
+  pendingEditCountForScene(scene_id: ID!): Int! @hasRole(role: READ)
+}
