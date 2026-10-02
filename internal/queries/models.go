@@ -468,6 +468,36 @@ type InstanceTheme struct {
 	CreatedBy   uuid.NullUUID      `db:"created_by" json:"created_by"`
 }
 
+type InstanceThemeAudit struct {
+	ID       int64              `db:"id" json:"id"`
+	Action   string             `db:"action" json:"action"`
+	UserID   uuid.NullUUID      `db:"user_id" json:"user_id"`
+	TargetID pgtype.Int8        `db:"target_id" json:"target_id"`
+	Data     json.RawMessage    `db:"data" json:"data"`
+	Reason   string             `db:"reason" json:"reason"`
+	At       pgtype.Timestamptz `db:"at" json:"at"`
+}
+
+type InstanceThemeDelegation struct {
+	UserID     uuid.UUID          `db:"user_id" json:"user_id"`
+	GrantedAt  pgtype.Timestamptz `db:"granted_at" json:"granted_at"`
+	TermEndsAt pgtype.Timestamptz `db:"term_ends_at" json:"term_ends_at"`
+	GrantedBy  uuid.NullUUID      `db:"granted_by" json:"granted_by"`
+}
+
+type InstanceThemeProposal struct {
+	ID         int64              `db:"id" json:"id"`
+	Version    int                `db:"version" json:"version"`
+	Name       string             `db:"name" json:"name"`
+	Diff       json.RawMessage    `db:"diff" json:"diff"`
+	Proposer   uuid.UUID          `db:"proposer" json:"proposer"`
+	CreatedAt  pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	Vetoed     bool               `db:"vetoed" json:"vetoed"`
+	VetoReason string             `db:"veto_reason" json:"veto_reason"`
+	Applied    bool               `db:"applied" json:"applied"`
+	AppliedAt  pgtype.Timestamptz `db:"applied_at" json:"applied_at"`
+}
+
 type InviteKey struct {
 	ID          uuid.UUID  `db:"id" json:"id"`
 	GeneratedBy uuid.UUID  `db:"generated_by" json:"generated_by"`
@@ -954,6 +984,11 @@ type User struct {
 	UpdatedAt    time.Time     `db:"updated_at" json:"updated_at"`
 	InvitedBy    uuid.NullUUID `db:"invited_by" json:"invited_by"`
 	InviteTokens int           `db:"invite_tokens" json:"invite_tokens"`
+}
+
+type UserGravityPreference struct {
+	UserID  uuid.UUID `db:"user_id" json:"user_id"`
+	Gravity float64   `db:"gravity" json:"gravity"`
 }
 
 type UserImageTypeGroupPreference struct {
