@@ -348,6 +348,35 @@ type EloMatchup struct {
 	// and a user who has seen a pair before and votes the same way is the strongest
 	// possible signal available. The client can use this to label a repeat matchup.
 	TimesOffered int `json:"timesOffered"`
+	// The pair again, typed for the entity the matchup is actually about.
+	//
+	// `left` and `right` above are `Performer` and stay that way forever, because SPEC §1 makes
+	// this schema a public compatibility surface for the Stash app. Widening them is NOT
+	// additive in GraphQL: a union has no fields of its own, so an existing client's
+	// `left { id }` stops validating. Measured -- the integration suite failed with
+	// `Cannot query field "id" on type "EloSubject"` the moment `left` became a union.
+	//
+	// An interface is not an escape either. The five types share `id` but not `name`: Scene has
+	// `title`, and Performer/Studio/Site/Tag have `name`. There is no common interface carrying
+	// even `id`, let alone a useful one.
+	//
+	// So each entity type gets its OWN pair, and each field is null unless the matchup is of that
+	// type. That is genuinely additive: an existing query never mentions these, and a client for
+	// a new entity type selects the pair it needs and checks it is non-null.
+	//
+	// A client that wants to handle every type at once queries the ones it supports and
+	// tolerates nulls, rather than relying on __typename dispatch it has to write anyway.
+	LeftScene  *Scene `json:"leftScene,omitempty"`
+	RightScene *Scene `json:"rightScene,omitempty"`
+	// `left` for a studio matchup. See the note on `leftScene`.
+	LeftStudio  *Studio `json:"leftStudio,omitempty"`
+	RightStudio *Studio `json:"rightStudio,omitempty"`
+	// `left` for a site matchup. See the note on `leftScene`.
+	LeftSite  *Site `json:"leftSite,omitempty"`
+	RightSite *Site `json:"rightSite,omitempty"`
+	// `left` for a tag matchup. See the note on `leftScene`.
+	LeftTag  *Tag `json:"leftTag,omitempty"`
+	RightTag *Tag `json:"rightTag,omitempty"`
 }
 
 type EloMatchupInput struct {

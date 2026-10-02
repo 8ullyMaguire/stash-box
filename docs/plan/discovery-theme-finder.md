@@ -45,50 +45,83 @@ wrong in three places that matter. Those guesses are recorded here so nobody re-
   not re-derive it. Adopting them all would bury the two real gaps.
 - **§7.24.16's held points.** Not started, and phase-3a owns the number.
 
-## STEP 1 — the polymorphic matchup, so "every entity" is representable
+## STEP 1 — every entity gets a pair, additively (CORRECTED after measurement)
 
-`EloMatchup.left` and `.right` are `Performer!`. Change them to the union that already exists
-for this problem: add `EloSubject = Performer | Scene | Studio | Site | Tag | List`, and make
-both sides `EloSubject!`.
+**This step originally specified a union, and the union was wrong.** It is written here in
+its corrected form with the failure recorded, because a plan that specifies a breaking shape
+teaches the next reader to trust the plan.
 
-**The additive rule is the constraint that shapes the file.** `left` and `right` keep their
-names, their nullability and their doc comments; only the type widens. The Stash client
-reads `left` and `right` as `Performer` today and must keep working, which means the union's
-members must be resolvable by the same fragment the client already sends. That is why
-`EloSubject` is a `union` and not an `interface`: a union needs no resolver-side
-implementing-resolvers plumbing and its `__typename` distinguishes members without the
-client declaring an `on` block.
+### What was tried, and why it failed
 
-**Create `graphql/schema/types/elo.graphql`** — modify in place, append the union:
+`EloMatchup.left` and `.right` were `Performer!` while `EloEntityType` already listed seven
+values — the enum promised seven entities and the type system could express one. The
+obvious fix is to widen both sides to `union EloSubject = Performer | Scene | Studio | Site
+| Tag`.
 
-```graphql
-"""
-One side of a matchup, whatever kind of entity it is.
+It compiles. gqlgen binds it. The generated Go type changes from `*Performer` to an
+interface. Every unit test passes.
 
-A union rather than an interface on purpose: a union discriminates on __typename alone, so
-a client written against the old `left: Performer!` keeps working by asking for the same
-fields, while an interface would require every client to declare which interface it
-implements and would change what `left` means.
-"""
-union EloSubject = Performer | Scene | Studio | Site | Tag | List
+**And it breaks every existing client**, because a GraphQL union has no fields of its own.
+`internal/api/elo_integration_test.go` sends `left { id } right { id }` and gets:
+
+```
+Cannot query field "id" on type "EloSubject".
+Did you mean to use an inline fragment on "Performer", "Scene", ...?
 ```
 
-and in `EloMatchup`, widen `left` and `right` from `Performer!` to `EloSubject!`.
+a 422 at validation time, before execution. Measured by running the integration suite, not
+inferred. The claim that a union keeps old clients working "by asking for the same fields it
+always asked for" was simply wrong: a union has no `id` to ask for.
 
-**Verification** (a client that only understands `Performer` must still work):
+**An interface is not the escape.** The five member types share `id` but not `name` —
+`Scene.Title` is a `*string` while `Performer`, `Studio`, `Site` and `Tag` all have `Name
+string`. There is no common interface carrying even a useful field set, let alone one that
+preserves bare-field selection.
+
+### The additive shape
+
+`left`/`right` stay `Performer` **forever**, and each entity type gets its own named pair:
+
+```graphql
+  leftScene: Scene
+  rightScene: Scene
+  leftStudio: Studio
+  rightStudio: Studio
+  leftSite: Site
+  rightSite: Site
+  leftTag: Tag
+  rightTag: Tag
+```
+
+Each field is null unless the matchup is of that type, so a client can tell "this matchup is
+not about scenes" from "this matchup has no left". A client handling several types queries
+the pairs it supports and tolerates nulls, which it has to write anyway.
+
+**Five entity types, eight new fields, zero changes to existing ones.** That is what
+"additive" means in GraphQL, and it is the opposite of the two-field widening the plan first
+specified.
+
+### Verification
 
 ```bash
 cd ~/code-local/go/stash-box
 go run github.com/99designs/gqlgen generate
-git diff --stat internal/models/     # generated, must be non-empty
 go build ./...
+go test -count=1 ./internal/models/                    # the three additivity tests
+go test -tags=integration -count=1   -run TestEloMatchupIsServedToTheAskingUser ./internal/api/    # the client that broke
 ```
 
-Then the compatibility test, which is the point of the step:
+The last command is the one that matters. A widening passes every unit test and fails here.
 
-```bash
-go test -tags=integration -count=1 -run TestPerformerMatchupStillResolvesForAnOldClient ./internal/service/elo/
-```
+### Two mechanical traps, both hit
+
+**gqlgen DELETES `generated_exec.go` when it errors while merging type systems.** A failed
+run looks like a large deletion rather than a schema mistake, and nothing compiles until the
+file is restored with `git checkout`. Diagnose this before treating it as a regression.
+
+**Union membership needs a hand-written marker.** gqlgen binds members by *calling*
+`Is<UnionName>()`, not by reflection, so each member type needs one. That is invisible until
+the first query that could return a member without it — the union itself binds fine.
 
 ## STEP 2 — the recommendation service, joining gravity and taste to entities
 

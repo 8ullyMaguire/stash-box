@@ -1598,12 +1598,23 @@ plumbing task, it is a one-line type error: `EloMatchup.left` and `.right` are `
 while `EloEntityType` has seven values, so the enum promises seven entities and the type
 system can express one. A scene matchup is **unrepresentable**, not unimplemented.
 
-### 7.25.1 Scope
+### 7.25.1 Making every entity expressible, additively
 
-Discovery surfaces on every entity type that can carry a taste key, an instance theme that
-biases those surfaces with visible consent, and a public directory that helps a new user find
-the instance that suits them. Contribution quality, curation and federation are unchanged and
-remain in §7.8 onward.
+`EloMatchup.left` and `.right` are `Performer` while `EloEntityType` has seven values, so a
+scene, studio, site or tag matchup is **unrepresentable** rather than unimplemented. Every
+entity type now carries its own pair — `leftScene`/`rightScene`, `leftStudio`/`rightStudio`,
+`leftSite`/`rightSite`, `leftTag`/`rightTag` — and `left`/`right` stay `Performer` permanently.
+
+**The obvious fix is wrong, and it is recorded here because it is the thing a later reader
+will try.** Widening `left`/`right` to a `union EloSubject` compiles, binds, changes the
+generated Go type to an interface, and passes every unit test — and then breaks every
+existing client, because a GraphQL union has no fields of its own and `left { id }` stops
+validating with a 422. Measured: `internal/api/elo_integration_test.go` sends exactly that
+query. An interface is not the escape either, because the types share `id` but not `name`
+(`Scene.Title` is a `*string`; the rest have `Name string`).
+
+**The property is additive-only, and it is a test rather than a sentiment:** an existing
+query cannot be broken by a new entity type. Eight new fields, zero changed.
 
 ### 7.25.2 Search is neutral, and stays that way
 

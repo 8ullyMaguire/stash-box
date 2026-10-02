@@ -231,7 +231,15 @@ type ComplexityRoot struct {
 	EloMatchup struct {
 		EntityType   func(childComplexity int) int
 		Left         func(childComplexity int) int
+		LeftScene    func(childComplexity int) int
+		LeftSite     func(childComplexity int) int
+		LeftStudio   func(childComplexity int) int
+		LeftTag      func(childComplexity int) int
 		Right        func(childComplexity int) int
+		RightScene   func(childComplexity int) int
+		RightSite    func(childComplexity int) int
+		RightStudio  func(childComplexity int) int
+		RightTag     func(childComplexity int) int
 		TimesOffered func(childComplexity int) int
 	}
 
@@ -2035,12 +2043,60 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.EloMatchup.Left(childComplexity), true
+	case "EloMatchup.leftScene":
+		if e.ComplexityRoot.EloMatchup.LeftScene == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.LeftScene(childComplexity), true
+	case "EloMatchup.leftSite":
+		if e.ComplexityRoot.EloMatchup.LeftSite == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.LeftSite(childComplexity), true
+	case "EloMatchup.leftStudio":
+		if e.ComplexityRoot.EloMatchup.LeftStudio == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.LeftStudio(childComplexity), true
+	case "EloMatchup.leftTag":
+		if e.ComplexityRoot.EloMatchup.LeftTag == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.LeftTag(childComplexity), true
 	case "EloMatchup.right":
 		if e.ComplexityRoot.EloMatchup.Right == nil {
 			break
 		}
 
 		return e.ComplexityRoot.EloMatchup.Right(childComplexity), true
+	case "EloMatchup.rightScene":
+		if e.ComplexityRoot.EloMatchup.RightScene == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.RightScene(childComplexity), true
+	case "EloMatchup.rightSite":
+		if e.ComplexityRoot.EloMatchup.RightSite == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.RightSite(childComplexity), true
+	case "EloMatchup.rightStudio":
+		if e.ComplexityRoot.EloMatchup.RightStudio == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.RightStudio(childComplexity), true
+	case "EloMatchup.rightTag":
+		if e.ComplexityRoot.EloMatchup.RightTag == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EloMatchup.RightTag(childComplexity), true
 	case "EloMatchup.timesOffered":
 		if e.ComplexityRoot.EloMatchup.TimesOffered == nil {
 			break
@@ -6983,7 +7039,47 @@ type EloMatchup {
   possible signal available. The client can use this to label a repeat matchup.
   """
   timesOffered: Int!
+
+  """
+  The pair again, typed for the entity the matchup is actually about.
+
+  ` + "`" + `left` + "`" + ` and ` + "`" + `right` + "`" + ` above are ` + "`" + `Performer` + "`" + ` and stay that way forever, because SPEC §1 makes
+  this schema a public compatibility surface for the Stash app. Widening them is NOT
+  additive in GraphQL: a union has no fields of its own, so an existing client's
+  ` + "`" + `left { id }` + "`" + ` stops validating. Measured -- the integration suite failed with
+  ` + "`" + `Cannot query field "id" on type "EloSubject"` + "`" + ` the moment ` + "`" + `left` + "`" + ` became a union.
+
+  An interface is not an escape either. The five types share ` + "`" + `id` + "`" + ` but not ` + "`" + `name` + "`" + `: Scene has
+  ` + "`" + `title` + "`" + `, and Performer/Studio/Site/Tag have ` + "`" + `name` + "`" + `. There is no common interface carrying
+  even ` + "`" + `id` + "`" + `, let alone a useful one.
+
+  So each entity type gets its OWN pair, and each field is null unless the matchup is of that
+  type. That is genuinely additive: an existing query never mentions these, and a client for
+  a new entity type selects the pair it needs and checks it is non-null.
+
+  A client that wants to handle every type at once queries the ones it supports and
+  tolerates nulls, rather than relying on __typename dispatch it has to write anyway.
+  """
+  leftScene: Scene
+  rightScene: Scene
+  """
+  ` + "`" + `left` + "`" + ` for a studio matchup. See the note on ` + "`" + `leftScene` + "`" + `.
+  """
+  leftStudio: Studio
+  rightStudio: Studio
+  """
+  ` + "`" + `left` + "`" + ` for a site matchup. See the note on ` + "`" + `leftScene` + "`" + `.
+  """
+  leftSite: Site
+  rightSite: Site
+  """
+  ` + "`" + `left` + "`" + ` for a tag matchup. See the note on ` + "`" + `leftScene` + "`" + `.
+  """
+  leftTag: Tag
+  rightTag: Tag
+
 }
+
 
 """A stored rating for one entity."""
 type EloRating {
@@ -10239,6 +10335,22 @@ func (ec *executionContext) childFields_EloMatchup(ctx context.Context, field gr
 		return ec.fieldContext_EloMatchup_right(ctx, field)
 	case "timesOffered":
 		return ec.fieldContext_EloMatchup_timesOffered(ctx, field)
+	case "leftScene":
+		return ec.fieldContext_EloMatchup_leftScene(ctx, field)
+	case "rightScene":
+		return ec.fieldContext_EloMatchup_rightScene(ctx, field)
+	case "leftStudio":
+		return ec.fieldContext_EloMatchup_leftStudio(ctx, field)
+	case "rightStudio":
+		return ec.fieldContext_EloMatchup_rightStudio(ctx, field)
+	case "leftSite":
+		return ec.fieldContext_EloMatchup_leftSite(ctx, field)
+	case "rightSite":
+		return ec.fieldContext_EloMatchup_rightSite(ctx, field)
+	case "leftTag":
+		return ec.fieldContext_EloMatchup_leftTag(ctx, field)
+	case "rightTag":
+		return ec.fieldContext_EloMatchup_rightTag(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EloMatchup", field.Name)
 }
@@ -15951,6 +16063,262 @@ func (ec *executionContext) _EloMatchup_timesOffered(ctx context.Context, field 
 }
 func (ec *executionContext) fieldContext_EloMatchup_timesOffered(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("EloMatchup", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _EloMatchup_leftScene(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_leftScene(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LeftScene, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Scene) graphql.Marshaler {
+			return ec.marshalOScene2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐScene(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_leftScene(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Scene(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_rightScene(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_rightScene(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RightScene, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Scene) graphql.Marshaler {
+			return ec.marshalOScene2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐScene(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_rightScene(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Scene(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_leftStudio(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_leftStudio(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LeftStudio, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Studio) graphql.Marshaler {
+			return ec.marshalOStudio2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐStudio(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_leftStudio(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Studio(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_rightStudio(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_rightStudio(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RightStudio, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Studio) graphql.Marshaler {
+			return ec.marshalOStudio2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐStudio(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_rightStudio(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Studio(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_leftSite(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_leftSite(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LeftSite, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Site) graphql.Marshaler {
+			return ec.marshalOSite2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSite(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_leftSite(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Site(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_rightSite(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_rightSite(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RightSite, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Site) graphql.Marshaler {
+			return ec.marshalOSite2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSite(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_rightSite(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Site(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_leftTag(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_leftTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LeftTag, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Tag) graphql.Marshaler {
+			return ec.marshalOTag2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_leftTag(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Tag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EloMatchup_rightTag(ctx context.Context, field graphql.CollectedField, obj *EloMatchup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EloMatchup_rightTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RightTag, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Tag) graphql.Marshaler {
+			return ec.marshalOTag2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EloMatchup_rightTag(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EloMatchup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Tag(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _EloRating_entityType(ctx context.Context, field graphql.CollectedField, obj *EloRating) (ret graphql.Marshaler) {
@@ -46124,6 +46492,46 @@ func (ec *executionContext) _EloMatchup(ctx context.Context, sel ast.SelectionSe
 		case "timesOffered":
 			out.Values[i] = ec._EloMatchup_timesOffered(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "leftScene":
+			out.Values[i] = ec._EloMatchup_leftScene(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "rightScene":
+			out.Values[i] = ec._EloMatchup_rightScene(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "leftStudio":
+			out.Values[i] = ec._EloMatchup_leftStudio(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "rightStudio":
+			out.Values[i] = ec._EloMatchup_rightStudio(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "leftSite":
+			out.Values[i] = ec._EloMatchup_leftSite(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "rightSite":
+			out.Values[i] = ec._EloMatchup_rightSite(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "leftTag":
+			out.Values[i] = ec._EloMatchup_leftTag(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "rightTag":
+			out.Values[i] = ec._EloMatchup_rightTag(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:

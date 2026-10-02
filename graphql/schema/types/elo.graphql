@@ -38,7 +38,47 @@ type EloMatchup {
   possible signal available. The client can use this to label a repeat matchup.
   """
   timesOffered: Int!
+
+  """
+  The pair again, typed for the entity the matchup is actually about.
+
+  `left` and `right` above are `Performer` and stay that way forever, because SPEC §1 makes
+  this schema a public compatibility surface for the Stash app. Widening them is NOT
+  additive in GraphQL: a union has no fields of its own, so an existing client's
+  `left { id }` stops validating. Measured -- the integration suite failed with
+  `Cannot query field "id" on type "EloSubject"` the moment `left` became a union.
+
+  An interface is not an escape either. The five types share `id` but not `name`: Scene has
+  `title`, and Performer/Studio/Site/Tag have `name`. There is no common interface carrying
+  even `id`, let alone a useful one.
+
+  So each entity type gets its OWN pair, and each field is null unless the matchup is of that
+  type. That is genuinely additive: an existing query never mentions these, and a client for
+  a new entity type selects the pair it needs and checks it is non-null.
+
+  A client that wants to handle every type at once queries the ones it supports and
+  tolerates nulls, rather than relying on __typename dispatch it has to write anyway.
+  """
+  leftScene: Scene
+  rightScene: Scene
+  """
+  `left` for a studio matchup. See the note on `leftScene`.
+  """
+  leftStudio: Studio
+  rightStudio: Studio
+  """
+  `left` for a site matchup. See the note on `leftScene`.
+  """
+  leftSite: Site
+  rightSite: Site
+  """
+  `left` for a tag matchup. See the note on `leftScene`.
+  """
+  leftTag: Tag
+  rightTag: Tag
+
 }
+
 
 """A stored rating for one entity."""
 type EloRating {
