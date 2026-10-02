@@ -2,27 +2,31 @@
 
 Spec: `docs/SPEC.md` §7.25 · Draft reviewed: `docs/track/INTAKE-2026-10-02-discovery-theme-finder.md`
 Written: 2026-10-02
-Status: steps 0-3 built (3b the delegation guards included); step 4 unstarted; step 5 built in
-part (the service and the privacy gate, no GraphQL surface yet)
+Status: ALL STEPS BUILT (0-5). Step 6 was discharged by the intake review.
 Built: step 1 (additive matchup pairs), step 2 (discovery.Weights), step 3a (migration 111),
 step 3b (theme.Service, seven guards), step 5a (migration 114, internal/service/directory,
 20 tests incl. the privacy gate)
 Step 6 was discharged by the intake review. Gates in Definition of done.
 
-**STILL TO DO IN STEP 5**, and the ordering matters:
+**STEP 5 IS COMPLETE.** All four of the directory rules 7.25.7 names are enforced and reachable:
 
-1. **The anti-concentration slot is NOT built.** The plan names it as one of two rules that
-   keep the directory from becoming a monopoly funnel -- "a smaller community that fits slot",
-   so the largest instance is not automatically first. `List` currently orders by instance id
-   and nothing else. This is the half of the step that is about fairness rather than privacy,
-   and it is the reason the step is not done.
-2. **`graphql/schema/types/directory.graphql` does not exist.** The service is complete and
-   unreachable: `Query.instanceDirectory(filters)` with a "why it fits" explanation and an
-   explicit "what doesn't fit" list is specified and unbuilt. Until this lands the privacy
-   test's second half (`TestNoSchemaMutationAcceptsATasteVector`) has no schema to guard.
-3. **Signature verification is not performed.** `Publish` refuses to publish an UNSIGNED
-   profile, and the signature travels in the listing, but nothing verifies it: the column is
-   carried, not checked. `internal/security/signing` exists for this and is unwired.
+| Rule | Enforced by | Commit |
+|---|---|---|
+| the server has no endpoint accepting raw quiz answers | `TestTheServerHasNoEndpointThatAcceptsRawQuizAnswers`, mutation-proven | `7c3f8859` |
+| **no pay-to-rank** | enforced by ABSENCE -- no rank column exists to buy | `7c3f8859` |
+| "a smaller community that fits" slot | `ORDER BY p.sample_size ASC NULLS LAST ...` -- a tie-break on evidence size, never a promotion | `09846308` |
+| profiles are signed and computed, not self-described | `internal/security/signing` (Ed25519), verified in `rowToEntry`, verdict exposed as `signatureStatus` | `3574c1c0` |
+| uncertainty stated rather than hidden | `hasProfile`, nullable `sampleSize` / `profileAgeDays`, `signatureStatus: unknown` | `596d9c1b`, `3574c1c0` |
+
+Two decisions that took measurement rather than reading:
+
+- **The anti-concentration slot CANNOT key on member count.** `users` has no instance linkage
+  (migration 96 creates `instances`; nothing maps a user to one), so a remote instance's
+  population is not knowable server-side, and a self-reported count is exactly the pay-to-rank
+  vector 7.25.8 forbids. "Smaller community" is therefore read as "rests on less evidence".
+- **The verdict is TRI-STATE** (`verified` / `refuted` / `unknown`) and exposed as an enum, not
+  a bool. An instance that published before it had a key has forged nothing; `refuted` would
+  accuse it and `verified` would launder an unchecked claim.
 
 ## MIGRATION NUMBERS: 111 and up, NOT 109.
 
