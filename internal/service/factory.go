@@ -45,6 +45,7 @@ import (
 	"github.com/stashapp/stash-box/internal/service/notification"
 	"github.com/stashapp/stash-box/internal/service/performer"
 	"github.com/stashapp/stash-box/internal/service/quest"
+	"github.com/stashapp/stash-box/internal/service/recommend"
 	"github.com/stashapp/stash-box/internal/service/review"
 	"github.com/stashapp/stash-box/internal/service/scene"
 	"github.com/stashapp/stash-box/internal/service/site"
@@ -192,6 +193,24 @@ func (f *Factory) Theme() (*theme.Service, error) {
 		return nil, fmt.Errorf("building the theme store: %w", err)
 	}
 	return theme.New().WithStore(store), nil
+}
+
+// Recommend returns a RecommendService instance.
+//
+// The querier is passed through because it is the only way to read a voter's trust inputs.
+// Computing a trust weight without it would mean reimplementing elo.VoterWeight's rules, and a
+// reimplemented trust weight can disagree with the one elo uses when recording a vote -- which
+// would make an explanation disagree with the score it explains.
+//
+// Theme is built here rather than taken as a parameter so the recommender always sees the
+// CURRENT theme: a recommender constructed against a stale vector would rank against taste the
+// operator has already changed.
+func (f *Factory) Recommend() (*recommend.Recommender, error) {
+	themeService, err := f.Theme()
+	if err != nil {
+		return nil, err
+	}
+	return recommend.New(f.Elo(), themeService, queries.New(f.db))
 }
 
 // Performer returns a PerformerService instance

@@ -675,6 +675,7 @@ type ComplexityRoot struct {
 		EloLeaderboard                 func(childComplexity int, entityType EloEntityType, limit *int) int
 		EloMatchup                     func(childComplexity int, entityType EloEntityType) int
 		EloRating                      func(childComplexity int, entityType EloEntityType, id uuid.UUID) int
+		ExplainPerformerRecommendation func(childComplexity int, id uuid.UUID) int
 		FederationForeignCandidates    func(childComplexity int, queryID uuid.UUID) int
 		FederationPeers                func(childComplexity int) int
 		FetchSiteFavicons              func(childComplexity int, url string) int
@@ -719,6 +720,9 @@ type ComplexityRoot struct {
 		QueryTags                      func(childComplexity int, input TagQueryInput) int
 		QueryUnorganizedImages         func(childComplexity int, input UnorganizedImagesQueryInput) int
 		QueryUsers                     func(childComplexity int, input UserQueryInput) int
+		RecommendationWeights          func(childComplexity int) int
+		RecommendedPerformers          func(childComplexity int, limit *int) int
+		RecommendedScenes              func(childComplexity int, limit *int) int
 		ResolvedIdentificationQueries  func(childComplexity int, entityType IdentificationTargetType, entityID uuid.UUID, limit *int) int
 		SceneChangelog                 func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		SearchPerformer                func(childComplexity int, term string, limit *int) int
@@ -806,6 +810,45 @@ type ComplexityRoot struct {
 	QueryUsersResultType struct {
 		Count func(childComplexity int) int
 		Users func(childComplexity int) int
+	}
+
+	Recommendation struct {
+		Explanation    func(childComplexity int) int
+		GravityWeight  func(childComplexity int) int
+		MeshWeight     func(childComplexity int) int
+		Performer      func(childComplexity int) int
+		PersonalWeight func(childComplexity int) int
+		Scene          func(childComplexity int) int
+		Score          func(childComplexity int) int
+	}
+
+	RecommendationExplanation struct {
+		Dominant                func(childComplexity int) int
+		Factors                 func(childComplexity int) int
+		FellBackToInstanceTaste func(childComplexity int) int
+		GravitySourced          func(childComplexity int) int
+		Reason                  func(childComplexity int) int
+	}
+
+	RecommendationFactor struct {
+		Raw    func(childComplexity int) int
+		Source func(childComplexity int) int
+		Weight func(childComplexity int) int
+	}
+
+	RecommendationResult struct {
+		EntirelyInstanceSourced func(childComplexity int) int
+		GravityMax              func(childComplexity int) int
+		Recommendations         func(childComplexity int) int
+		UserGravity             func(childComplexity int) int
+	}
+
+	RecommendationWeights struct {
+		Gravity     func(childComplexity int) int
+		GravityMax  func(childComplexity int) int
+		Mesh        func(childComplexity int) int
+		Personal    func(childComplexity int) int
+		UserGravity func(childComplexity int) int
 	}
 
 	Scene struct {
@@ -1390,6 +1433,10 @@ type QueryResolver interface {
 	IdentificationQuery(ctx context.Context, id uuid.UUID) (*IdentificationQuery, error)
 	ResolvedIdentificationQueries(ctx context.Context, entityType IdentificationTargetType, entityID uuid.UUID, limit *int) ([]IdentificationQuery, error)
 	MyIdentificationDetectiveScore(ctx context.Context) (*IdentificationDetective, error)
+	RecommendedPerformers(ctx context.Context, limit *int) (*RecommendationResult, error)
+	RecommendedScenes(ctx context.Context, limit *int) (*RecommendationResult, error)
+	ExplainPerformerRecommendation(ctx context.Context, id uuid.UUID) (*RecommendationExplanation, error)
+	RecommendationWeights(ctx context.Context) (*RecommendationWeights, error)
 	UserStreak(ctx context.Context) (*Streak, error)
 	Theme(ctx context.Context) (*Theme, error)
 	ThemeHistory(ctx context.Context) ([]ThemeVersion, error)
@@ -4638,6 +4685,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.EloRating(childComplexity, args["entityType"].(EloEntityType), args["id"].(uuid.UUID)), true
+	case "Query.explainPerformerRecommendation":
+		if e.ComplexityRoot.Query.ExplainPerformerRecommendation == nil {
+			break
+		}
+
+		args, err := ec.field_Query_explainPerformerRecommendation_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ExplainPerformerRecommendation(childComplexity, args["id"].(uuid.UUID)), true
 	case "Query.federation_foreign_candidates":
 		if e.ComplexityRoot.Query.FederationForeignCandidates == nil {
 			break
@@ -5073,6 +5131,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.QueryUsers(childComplexity, args["input"].(UserQueryInput)), true
+	case "Query.recommendationWeights":
+		if e.ComplexityRoot.Query.RecommendationWeights == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.RecommendationWeights(childComplexity), true
+	case "Query.recommendedPerformers":
+		if e.ComplexityRoot.Query.RecommendedPerformers == nil {
+			break
+		}
+
+		args, err := ec.field_Query_recommendedPerformers_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.RecommendedPerformers(childComplexity, args["limit"].(*int)), true
+	case "Query.recommendedScenes":
+		if e.ComplexityRoot.Query.RecommendedScenes == nil {
+			break
+		}
+
+		args, err := ec.field_Query_recommendedScenes_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.RecommendedScenes(childComplexity, args["limit"].(*int)), true
 	case "Query.resolvedIdentificationQueries":
 		if e.ComplexityRoot.Query.ResolvedIdentificationQueries == nil {
 			break
@@ -5412,6 +5498,155 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.QueryUsersResultType.Users(childComplexity), true
+
+	case "Recommendation.explanation":
+		if e.ComplexityRoot.Recommendation.Explanation == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.Explanation(childComplexity), true
+	case "Recommendation.gravityWeight":
+		if e.ComplexityRoot.Recommendation.GravityWeight == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.GravityWeight(childComplexity), true
+	case "Recommendation.meshWeight":
+		if e.ComplexityRoot.Recommendation.MeshWeight == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.MeshWeight(childComplexity), true
+	case "Recommendation.performer":
+		if e.ComplexityRoot.Recommendation.Performer == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.Performer(childComplexity), true
+	case "Recommendation.personalWeight":
+		if e.ComplexityRoot.Recommendation.PersonalWeight == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.PersonalWeight(childComplexity), true
+	case "Recommendation.scene":
+		if e.ComplexityRoot.Recommendation.Scene == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.Scene(childComplexity), true
+	case "Recommendation.score":
+		if e.ComplexityRoot.Recommendation.Score == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Recommendation.Score(childComplexity), true
+
+	case "RecommendationExplanation.dominant":
+		if e.ComplexityRoot.RecommendationExplanation.Dominant == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationExplanation.Dominant(childComplexity), true
+	case "RecommendationExplanation.factors":
+		if e.ComplexityRoot.RecommendationExplanation.Factors == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationExplanation.Factors(childComplexity), true
+	case "RecommendationExplanation.fellBackToInstanceTaste":
+		if e.ComplexityRoot.RecommendationExplanation.FellBackToInstanceTaste == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationExplanation.FellBackToInstanceTaste(childComplexity), true
+	case "RecommendationExplanation.gravitySourced":
+		if e.ComplexityRoot.RecommendationExplanation.GravitySourced == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationExplanation.GravitySourced(childComplexity), true
+	case "RecommendationExplanation.reason":
+		if e.ComplexityRoot.RecommendationExplanation.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationExplanation.Reason(childComplexity), true
+
+	case "RecommendationFactor.raw":
+		if e.ComplexityRoot.RecommendationFactor.Raw == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationFactor.Raw(childComplexity), true
+	case "RecommendationFactor.source":
+		if e.ComplexityRoot.RecommendationFactor.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationFactor.Source(childComplexity), true
+	case "RecommendationFactor.weight":
+		if e.ComplexityRoot.RecommendationFactor.Weight == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationFactor.Weight(childComplexity), true
+
+	case "RecommendationResult.entirelyInstanceSourced":
+		if e.ComplexityRoot.RecommendationResult.EntirelyInstanceSourced == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationResult.EntirelyInstanceSourced(childComplexity), true
+	case "RecommendationResult.gravityMax":
+		if e.ComplexityRoot.RecommendationResult.GravityMax == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationResult.GravityMax(childComplexity), true
+	case "RecommendationResult.recommendations":
+		if e.ComplexityRoot.RecommendationResult.Recommendations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationResult.Recommendations(childComplexity), true
+	case "RecommendationResult.userGravity":
+		if e.ComplexityRoot.RecommendationResult.UserGravity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationResult.UserGravity(childComplexity), true
+
+	case "RecommendationWeights.gravity":
+		if e.ComplexityRoot.RecommendationWeights.Gravity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationWeights.Gravity(childComplexity), true
+	case "RecommendationWeights.gravityMax":
+		if e.ComplexityRoot.RecommendationWeights.GravityMax == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationWeights.GravityMax(childComplexity), true
+	case "RecommendationWeights.mesh":
+		if e.ComplexityRoot.RecommendationWeights.Mesh == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationWeights.Mesh(childComplexity), true
+	case "RecommendationWeights.personal":
+		if e.ComplexityRoot.RecommendationWeights.Personal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationWeights.Personal(childComplexity), true
+	case "RecommendationWeights.userGravity":
+		if e.ComplexityRoot.RecommendationWeights.UserGravity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecommendationWeights.UserGravity(childComplexity), true
 
 	case "Scene.code":
 		if e.ComplexityRoot.Scene.Code == nil {
@@ -9107,6 +9342,207 @@ type QueryExistingPerformerResult {
   performers: [Performer!]!
 }
 `, BuiltIn: false},
+	{Name: "../../graphql/schema/types/recommendation.graphql", Input: `# Why this recommendation is in your feed (SPEC §7.25.4, §7.25.6).
+#
+# The third refusal of the theme feature, and the only one of the three that is about
+# HONESTY rather than about power. The other two are bounded (gravity ranks, never filters) and
+# unbypassable (the operator's cap). This one is about what the user is told.
+#
+# An instance theme that silently reorders a user's feed is an unlabelled editorial decision.
+# The user cannot tell whether an item is there because they rated its like, because peers
+# wanted it, or because an admin's theme pulled it up -- and a person who cannot tell cannot
+# meaningfully consent to any of it. So every ranked result carries WHY.
+#
+# ADDITIVE, and this is the hard constraint: SPEC §1 makes this schema a public compatibility
+# surface for the Stash app. These are all NEW types and NEW fields. No existing field changes
+# type or meaning, and nothing is widened to a union -- a union has no fields of its own, so an
+# existing client's ` + "`" + `left { id }` + "`" + ` would stop validating. §7.25's first EloMatchup attempt
+# passed build, vet, gofmt, codegen and the entire unit suite and broke every client; only the
+# integration suite caught it.
+
+"Which of the three signals decided a recommendation."
+enum RecommendationSource {
+  "The instance's theme, i.e. an operator's taste."
+  gravity
+  "What this user has rated, voted on or saved."
+  personal
+  "Peer demand and cross-instance similarity."
+  mesh
+
+  """
+  The blend had no single dominant term.
+
+  Reported honestly rather than folded into one of the three. A result whose source cannot be
+  named is a result nobody can reason about, and a client that must guess is a client that will
+  guess wrong and mislead.
+  """
+  mixed
+}
+
+"One factor in a recommendation's score."
+type RecommendationFactor {
+  "Which signal this is."
+  source: RecommendationSource!
+  "This term's contribution to the score, in [0,1]."
+  weight: Float!
+  "The raw signal value before the blend, in [0,1]."
+  raw: Float!
+}
+
+"""
+A ranked recommendation, with the reasoning the user is entitled to.
+
+Nothing here is optional. A ranked result with no explanation is exactly what the theme feature
+exists to avoid, so the shape has no way to express "returned without saying why".
+"""
+type RecommendationExplanation {
+  """
+  A short human-readable cause, e.g. "matches this instance's theme".
+
+  Suitable for display as-is. Clients that want to be more specific can read ` + "`" + `factors` + "`" + ` instead of
+  parsing this string.
+  """
+  reason: String!
+
+  "Which single signal decided the result, or ` + "`" + `mixed` + "`" + ` when none did."
+  dominant: RecommendationSource!
+
+  """
+  TRUE when the instance's theme was a deciding factor.
+
+  THIS IS THE LABEL. A client must surface it whenever it is true -- not as an optional extra,
+  but as part of rendering the result. An unlabelled theme pull is the failure mode this entire
+  section addresses, and a boolean a client may ignore is a boolean clients will ignore.
+
+  It is also true when the user has rated nothing and the score fell back to instance taste. That
+  case matters most: a brand-new user's feed is entirely gravity-sourced, and saying so is the
+  difference between honest onboarding and a mysterious feed.
+  """
+  gravitySourced: Boolean!
+
+  "Every term's contribution, so a client can explain the score rather than assert it."
+  factors: [RecommendationFactor!]!
+
+  """
+  TRUE when this user has no personal signal yet and the instance's taste stood in.
+
+  Worth distinguishing from plain ` + "`" + `gravitySourced` + "`" + `: "the theme matched" and "you have not rated
+  anything, so this is the house view" are different messages, and an instance whose feed is
+  entirely fallback is a signal that onboarding is failing.
+  """
+  fellBackToInstanceTaste: Boolean!
+}
+
+"""
+A recommendation for one entity.
+"""
+type Recommendation {
+  "The entity. Non-null so a client can never render a row it cannot link to."
+  performer: Performer
+  scene: Scene
+
+  "The final score, higher ranks higher."
+  score: Float!
+
+  "The blend's weights actually used, after the operator's cap was applied."
+  gravityWeight: Float!
+  personalWeight: Float!
+  meshWeight: Float!
+
+  """
+  The reasoning the user is entitled to.
+
+  Non-null by design. See the type's doc comment.
+  """
+  explanation: RecommendationExplanation!
+}
+
+"Ranked recommendations, plus the blend that produced them."
+type RecommendationResult {
+  recommendations: [Recommendation!]!
+
+  """
+  The user's own gravity slider position, in [0,1]: 0 is pure personal, 1 is pure instance
+  theme.
+
+  Returned so a client can render the slider next to the results it produced, rather than
+  leaving the user to guess why the list looks the way it does.
+  """
+  userGravity: Float!
+
+  """
+  The instance's ceiling on its own taste's share. Present so a client can show how much room
+  the theme actually has, which is different from how much it is using.
+  """
+  gravityMax: Float!
+
+  """
+  TRUE when every result in this list is instance-sourced because the user has no personal
+  signal yet.
+
+  The operator's onboarding signal, and the reason this is on the result rather than derivable by
+  a client: a client cannot compute it without reimplementing the fallback rule.
+  """
+  entirelyInstanceSourced: Boolean!
+}
+
+extend type Query {
+  """
+  Recommended performers for the calling user, ranked.
+
+  Requires READ rather than VOTE: a recommendation list is something a user reads, not a
+  contribution, and gating discovery behind trust would mean a newly registered user cannot see
+  anything at all -- which is the opposite of what a recommendation surface is for.
+  """
+  recommendedPerformers(limit: Int): RecommendationResult! @hasRole(role: READ)
+
+  """
+  Recommended scenes for the calling user, ranked.
+
+  Requires READ for the same reason as recommendedPerformers.
+  """
+  recommendedScenes(limit: Int): RecommendationResult! @hasRole(role: READ)
+
+  """
+  How a recommendation for one performer would be explained, without ranking anything.
+
+  This exists so a client can label a result it obtained SOMEWHERE ELSE -- a search, a related
+  item, a link -- with the same reasoning the ranked surface would have used. Without it, a
+  client either renders no label (the failure this section prevents) or reimplements the scoring,
+  which is how two clients end up disagreeing about why the same item is ranked where it is.
+  """
+  explainPerformerRecommendation(id: ID!): RecommendationExplanation @hasRole(role: READ)
+
+  """
+  The blend the calling user is currently ranked with, and the cap bounding it.
+
+  Read-only and side-effect free: it reports the weights and the ceiling without ranking
+  anything. An operator can use it to confirm a cap took effect; a user can use it to see what
+  their slider position actually means.
+  """
+  recommendationWeights: RecommendationWeights! @hasRole(role: READ)
+}
+
+"The blend in force for the calling user."
+type RecommendationWeights {
+  "w_G: the instance's theme pull, already bounded by gravityMax."
+  gravity: Float!
+  "w_P: what this user has rated, voted on and saved."
+  personal: Float!
+  "w_M: peer demand and cross-instance similarity."
+  mesh: Float!
+
+  "The user's own slider position, in [0,1]."
+  userGravity: Float!
+
+  """
+  The instance's ceiling on w_G.
+
+  Reported alongside the value it bounds so a client can distinguish "the cap is 0.5" from "the
+  cap is 0.5 and gravity is currently 0.25".
+  """
+  gravityMax: Float!
+}`, BuiltIn: false},
 	{Name: "../../graphql/schema/types/scene.graphql", Input: `type PerformerAppearance {
   performer: Performer!
   """Performing as alias"""
@@ -11577,6 +12013,84 @@ func (ec *executionContext) childFields_QueryUsersResultType(ctx context.Context
 	return nil, fmt.Errorf("no field named %q was found under type QueryUsersResultType", field.Name)
 }
 
+func (ec *executionContext) childFields_Recommendation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "performer":
+		return ec.fieldContext_Recommendation_performer(ctx, field)
+	case "scene":
+		return ec.fieldContext_Recommendation_scene(ctx, field)
+	case "score":
+		return ec.fieldContext_Recommendation_score(ctx, field)
+	case "gravityWeight":
+		return ec.fieldContext_Recommendation_gravityWeight(ctx, field)
+	case "personalWeight":
+		return ec.fieldContext_Recommendation_personalWeight(ctx, field)
+	case "meshWeight":
+		return ec.fieldContext_Recommendation_meshWeight(ctx, field)
+	case "explanation":
+		return ec.fieldContext_Recommendation_explanation(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Recommendation", field.Name)
+}
+
+func (ec *executionContext) childFields_RecommendationExplanation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "reason":
+		return ec.fieldContext_RecommendationExplanation_reason(ctx, field)
+	case "dominant":
+		return ec.fieldContext_RecommendationExplanation_dominant(ctx, field)
+	case "gravitySourced":
+		return ec.fieldContext_RecommendationExplanation_gravitySourced(ctx, field)
+	case "factors":
+		return ec.fieldContext_RecommendationExplanation_factors(ctx, field)
+	case "fellBackToInstanceTaste":
+		return ec.fieldContext_RecommendationExplanation_fellBackToInstanceTaste(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecommendationExplanation", field.Name)
+}
+
+func (ec *executionContext) childFields_RecommendationFactor(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "source":
+		return ec.fieldContext_RecommendationFactor_source(ctx, field)
+	case "weight":
+		return ec.fieldContext_RecommendationFactor_weight(ctx, field)
+	case "raw":
+		return ec.fieldContext_RecommendationFactor_raw(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecommendationFactor", field.Name)
+}
+
+func (ec *executionContext) childFields_RecommendationResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "recommendations":
+		return ec.fieldContext_RecommendationResult_recommendations(ctx, field)
+	case "userGravity":
+		return ec.fieldContext_RecommendationResult_userGravity(ctx, field)
+	case "gravityMax":
+		return ec.fieldContext_RecommendationResult_gravityMax(ctx, field)
+	case "entirelyInstanceSourced":
+		return ec.fieldContext_RecommendationResult_entirelyInstanceSourced(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecommendationResult", field.Name)
+}
+
+func (ec *executionContext) childFields_RecommendationWeights(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "gravity":
+		return ec.fieldContext_RecommendationWeights_gravity(ctx, field)
+	case "personal":
+		return ec.fieldContext_RecommendationWeights_personal(ctx, field)
+	case "mesh":
+		return ec.fieldContext_RecommendationWeights_mesh(ctx, field)
+	case "userGravity":
+		return ec.fieldContext_RecommendationWeights_userGravity(ctx, field)
+	case "gravityMax":
+		return ec.fieldContext_RecommendationWeights_gravityMax(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecommendationWeights", field.Name)
+}
+
 func (ec *executionContext) childFields_Scene(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -13679,6 +14193,20 @@ func (ec *executionContext) field_Query_eloRating_args(ctx context.Context, rawA
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_explainPerformerRecommendation_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (uuid.UUID, error) {
+			return ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_federation_foreign_candidates_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -14200,6 +14728,34 @@ func (ec *executionContext) field_Query_queryUsers_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_recommendedPerformers_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_recommendedScenes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
 	return args, nil
 }
 
@@ -31855,6 +32411,242 @@ func (ec *executionContext) fieldContext_Query_myIdentificationDetectiveScore(_ 
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_recommendedPerformers(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_recommendedPerformers(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().RecommendedPerformers(ctx, fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *RecommendationResult
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *RecommendationResult
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *RecommendationResult) graphql.Marshaler {
+			return ec.marshalNRecommendationResult2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_recommendedPerformers(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecommendationResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_recommendedPerformers_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_recommendedScenes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_recommendedScenes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().RecommendedScenes(ctx, fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *RecommendationResult
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *RecommendationResult
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *RecommendationResult) graphql.Marshaler {
+			return ec.marshalNRecommendationResult2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_recommendedScenes(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecommendationResult(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_recommendedScenes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_explainPerformerRecommendation(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_explainPerformerRecommendation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().ExplainPerformerRecommendation(ctx, fc.Args["id"].(uuid.UUID))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *RecommendationExplanation
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *RecommendationExplanation
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *RecommendationExplanation) graphql.Marshaler {
+			return ec.marshalORecommendationExplanation2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationExplanation(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_explainPerformerRecommendation(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecommendationExplanation(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_explainPerformerRecommendation_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_recommendationWeights(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_recommendationWeights(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().RecommendationWeights(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *RecommendationWeights
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *RecommendationWeights
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *RecommendationWeights) graphql.Marshaler {
+			return ec.marshalNRecommendationWeights2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationWeights(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_recommendationWeights(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecommendationWeights(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_userStreak(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -33061,6 +33853,603 @@ func (ec *executionContext) fieldContext_QueryUsersResultType_users(_ context.Co
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Recommendation_performer(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_performer(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Performer, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Performer) graphql.Marshaler {
+			return ec.marshalOPerformer2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformer(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_performer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Recommendation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Performer(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Recommendation_scene(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_scene(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Scene, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Scene) graphql.Marshaler {
+			return ec.marshalOScene2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐScene(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_scene(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Recommendation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Scene(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Recommendation_score(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_score(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Score, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_score(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recommendation", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _Recommendation_gravityWeight(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_gravityWeight(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GravityWeight, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_gravityWeight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recommendation", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _Recommendation_personalWeight(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_personalWeight(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PersonalWeight, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_personalWeight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recommendation", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _Recommendation_meshWeight(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_meshWeight(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MeshWeight, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_meshWeight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Recommendation", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _Recommendation_explanation(ctx context.Context, field graphql.CollectedField, obj *Recommendation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Recommendation_explanation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Explanation, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *RecommendationExplanation) graphql.Marshaler {
+			return ec.marshalNRecommendationExplanation2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationExplanation(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Recommendation_explanation(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Recommendation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecommendationExplanation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RecommendationExplanation_reason(ctx context.Context, field graphql.CollectedField, obj *RecommendationExplanation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationExplanation_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationExplanation_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationExplanation", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationExplanation_dominant(ctx context.Context, field graphql.CollectedField, obj *RecommendationExplanation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationExplanation_dominant(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dominant, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v RecommendationSource) graphql.Marshaler {
+			return ec.marshalNRecommendationSource2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationSource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationExplanation_dominant(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationExplanation", field, false, false, errors.New("field of type RecommendationSource does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationExplanation_gravitySourced(ctx context.Context, field graphql.CollectedField, obj *RecommendationExplanation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationExplanation_gravitySourced(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GravitySourced, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationExplanation_gravitySourced(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationExplanation", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationExplanation_factors(ctx context.Context, field graphql.CollectedField, obj *RecommendationExplanation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationExplanation_factors(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Factors, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []RecommendationFactor) graphql.Marshaler {
+			return ec.marshalNRecommendationFactor2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationFactorᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationExplanation_factors(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecommendationExplanation",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecommendationFactor(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RecommendationExplanation_fellBackToInstanceTaste(ctx context.Context, field graphql.CollectedField, obj *RecommendationExplanation) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationExplanation_fellBackToInstanceTaste(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FellBackToInstanceTaste, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationExplanation_fellBackToInstanceTaste(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationExplanation", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationFactor_source(ctx context.Context, field graphql.CollectedField, obj *RecommendationFactor) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationFactor_source(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v RecommendationSource) graphql.Marshaler {
+			return ec.marshalNRecommendationSource2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationSource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationFactor_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationFactor", field, false, false, errors.New("field of type RecommendationSource does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationFactor_weight(ctx context.Context, field graphql.CollectedField, obj *RecommendationFactor) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationFactor_weight(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Weight, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationFactor_weight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationFactor", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationFactor_raw(ctx context.Context, field graphql.CollectedField, obj *RecommendationFactor) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationFactor_raw(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Raw, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationFactor_raw(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationFactor", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationResult_recommendations(ctx context.Context, field graphql.CollectedField, obj *RecommendationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationResult_recommendations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Recommendations, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []Recommendation) graphql.Marshaler {
+			return ec.marshalNRecommendation2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationResult_recommendations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecommendationResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Recommendation(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RecommendationResult_userGravity(ctx context.Context, field graphql.CollectedField, obj *RecommendationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationResult_userGravity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserGravity, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationResult_userGravity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationResult", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationResult_gravityMax(ctx context.Context, field graphql.CollectedField, obj *RecommendationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationResult_gravityMax(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GravityMax, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationResult_gravityMax(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationResult", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationResult_entirelyInstanceSourced(ctx context.Context, field graphql.CollectedField, obj *RecommendationResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationResult_entirelyInstanceSourced(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EntirelyInstanceSourced, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationResult_entirelyInstanceSourced(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationResult", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationWeights_gravity(ctx context.Context, field graphql.CollectedField, obj *RecommendationWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationWeights_gravity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Gravity, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationWeights_gravity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationWeights", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationWeights_personal(ctx context.Context, field graphql.CollectedField, obj *RecommendationWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationWeights_personal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Personal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationWeights_personal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationWeights", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationWeights_mesh(ctx context.Context, field graphql.CollectedField, obj *RecommendationWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationWeights_mesh(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Mesh, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationWeights_mesh(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationWeights", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationWeights_userGravity(ctx context.Context, field graphql.CollectedField, obj *RecommendationWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationWeights_userGravity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserGravity, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationWeights_userGravity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationWeights", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _RecommendationWeights_gravityMax(ctx context.Context, field graphql.CollectedField, obj *RecommendationWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecommendationWeights_gravityMax(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GravityMax, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecommendationWeights_gravityMax(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecommendationWeights", field, false, false, errors.New("field of type Float does not have child fields"))
 }
 
 func (ec *executionContext) _Scene_id(ctx context.Context, field graphql.CollectedField, obj *Scene) (ret graphql.Marshaler) {
@@ -54641,6 +56030,94 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "recommendedPerformers":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_recommendedPerformers(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "recommendedScenes":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_recommendedScenes(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "explainPerformerRecommendation":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_explainPerformerRecommendation(ctx, field)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "recommendationWeights":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_recommendationWeights(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "userStreak":
 			field := field
 
@@ -55952,6 +57429,291 @@ func (ec *executionContext) _QueryUsersResultType(ctx context.Context, sel ast.S
 			}
 		case "users":
 			out.Values[i] = ec._QueryUsersResultType_users(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recommendationImplementors = []string{"Recommendation"}
+
+func (ec *executionContext) _Recommendation(ctx context.Context, sel ast.SelectionSet, obj *Recommendation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recommendationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Recommendation")
+		case "performer":
+			out.Values[i] = ec._Recommendation_performer(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "scene":
+			out.Values[i] = ec._Recommendation_scene(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "score":
+			out.Values[i] = ec._Recommendation_score(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "gravityWeight":
+			out.Values[i] = ec._Recommendation_gravityWeight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "personalWeight":
+			out.Values[i] = ec._Recommendation_personalWeight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "meshWeight":
+			out.Values[i] = ec._Recommendation_meshWeight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "explanation":
+			out.Values[i] = ec._Recommendation_explanation(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recommendationExplanationImplementors = []string{"RecommendationExplanation"}
+
+func (ec *executionContext) _RecommendationExplanation(ctx context.Context, sel ast.SelectionSet, obj *RecommendationExplanation) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recommendationExplanationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecommendationExplanation")
+		case "reason":
+			out.Values[i] = ec._RecommendationExplanation_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dominant":
+			out.Values[i] = ec._RecommendationExplanation_dominant(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "gravitySourced":
+			out.Values[i] = ec._RecommendationExplanation_gravitySourced(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "factors":
+			out.Values[i] = ec._RecommendationExplanation_factors(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fellBackToInstanceTaste":
+			out.Values[i] = ec._RecommendationExplanation_fellBackToInstanceTaste(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recommendationFactorImplementors = []string{"RecommendationFactor"}
+
+func (ec *executionContext) _RecommendationFactor(ctx context.Context, sel ast.SelectionSet, obj *RecommendationFactor) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recommendationFactorImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecommendationFactor")
+		case "source":
+			out.Values[i] = ec._RecommendationFactor_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "weight":
+			out.Values[i] = ec._RecommendationFactor_weight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "raw":
+			out.Values[i] = ec._RecommendationFactor_raw(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recommendationResultImplementors = []string{"RecommendationResult"}
+
+func (ec *executionContext) _RecommendationResult(ctx context.Context, sel ast.SelectionSet, obj *RecommendationResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recommendationResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecommendationResult")
+		case "recommendations":
+			out.Values[i] = ec._RecommendationResult_recommendations(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "userGravity":
+			out.Values[i] = ec._RecommendationResult_userGravity(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "gravityMax":
+			out.Values[i] = ec._RecommendationResult_gravityMax(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "entirelyInstanceSourced":
+			out.Values[i] = ec._RecommendationResult_entirelyInstanceSourced(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recommendationWeightsImplementors = []string{"RecommendationWeights"}
+
+func (ec *executionContext) _RecommendationWeights(ctx context.Context, sel ast.SelectionSet, obj *RecommendationWeights) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recommendationWeightsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecommendationWeights")
+		case "gravity":
+			out.Values[i] = ec._RecommendationWeights_gravity(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "personal":
+			out.Values[i] = ec._RecommendationWeights_personal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mesh":
+			out.Values[i] = ec._RecommendationWeights_mesh(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "userGravity":
+			out.Values[i] = ec._RecommendationWeights_userGravity(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "gravityMax":
+			out.Values[i] = ec._RecommendationWeights_gravityMax(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -62498,6 +64260,86 @@ func (ec *executionContext) marshalNQueryUsersResultType2ᚖgithubᚗcomᚋstash
 	return ec._QueryUsersResultType(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNRecommendation2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendation(ctx context.Context, sel ast.SelectionSet, v Recommendation) graphql.Marshaler {
+	return ec._Recommendation(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNRecommendation2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationᚄ(ctx context.Context, sel ast.SelectionSet, v []Recommendation) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNRecommendation2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendation(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNRecommendationExplanation2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationExplanation(ctx context.Context, sel ast.SelectionSet, v *RecommendationExplanation) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RecommendationExplanation(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNRecommendationFactor2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationFactor(ctx context.Context, sel ast.SelectionSet, v RecommendationFactor) graphql.Marshaler {
+	return ec._RecommendationFactor(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNRecommendationFactor2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationFactorᚄ(ctx context.Context, sel ast.SelectionSet, v []RecommendationFactor) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNRecommendationFactor2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationFactor(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNRecommendationResult2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationResult(ctx context.Context, sel ast.SelectionSet, v *RecommendationResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RecommendationResult(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNRecommendationSource2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationSource(ctx context.Context, v any) (RecommendationSource, error) {
+	var res RecommendationSource
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNRecommendationSource2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationSource(ctx context.Context, sel ast.SelectionSet, v RecommendationSource) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNRecommendationWeights2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationWeights(ctx context.Context, sel ast.SelectionSet, v *RecommendationWeights) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RecommendationWeights(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNResetPasswordInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐResetPasswordInput(ctx context.Context, v any) (ResetPasswordInput, error) {
 	res, err := ec.unmarshalInputResetPasswordInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -64535,6 +66377,13 @@ func (ec *executionContext) unmarshalOPerformerSearchFilter2ᚖgithubᚗcomᚋst
 	}
 	res, err := ec.unmarshalInputPerformerSearchFilter(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalORecommendationExplanation2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRecommendationExplanation(ctx context.Context, sel ast.SelectionSet, v *RecommendationExplanation) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._RecommendationExplanation(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalORoleCriterionInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleCriterionInput(ctx context.Context, v any) (*RoleCriterionInput, error) {

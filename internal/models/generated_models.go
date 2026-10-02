@@ -1216,6 +1216,102 @@ type QueryUsersResultType struct {
 	Users []User `json:"users"`
 }
 
+// A recommendation for one entity.
+type Recommendation struct {
+	// The entity. Non-null so a client can never render a row it cannot link to.
+	Performer *Performer `json:"performer,omitempty"`
+	Scene     *Scene     `json:"scene,omitempty"`
+	// The final score, higher ranks higher.
+	Score float64 `json:"score"`
+	// The blend's weights actually used, after the operator's cap was applied.
+	GravityWeight  float64 `json:"gravityWeight"`
+	PersonalWeight float64 `json:"personalWeight"`
+	MeshWeight     float64 `json:"meshWeight"`
+	// The reasoning the user is entitled to.
+	//
+	// Non-null by design. See the type's doc comment.
+	Explanation *RecommendationExplanation `json:"explanation"`
+}
+
+// A ranked recommendation, with the reasoning the user is entitled to.
+//
+// Nothing here is optional. A ranked result with no explanation is exactly what the theme feature
+// exists to avoid, so the shape has no way to express "returned without saying why".
+type RecommendationExplanation struct {
+	// A short human-readable cause, e.g. "matches this instance's theme".
+	//
+	// Suitable for display as-is. Clients that want to be more specific can read `factors` instead of
+	// parsing this string.
+	Reason string `json:"reason"`
+	// Which single signal decided the result, or `mixed` when none did.
+	Dominant RecommendationSource `json:"dominant"`
+	// TRUE when the instance's theme was a deciding factor.
+	//
+	// THIS IS THE LABEL. A client must surface it whenever it is true -- not as an optional extra,
+	// but as part of rendering the result. An unlabelled theme pull is the failure mode this entire
+	// section addresses, and a boolean a client may ignore is a boolean clients will ignore.
+	//
+	// It is also true when the user has rated nothing and the score fell back to instance taste. That
+	// case matters most: a brand-new user's feed is entirely gravity-sourced, and saying so is the
+	// difference between honest onboarding and a mysterious feed.
+	GravitySourced bool `json:"gravitySourced"`
+	// Every term's contribution, so a client can explain the score rather than assert it.
+	Factors []RecommendationFactor `json:"factors"`
+	// TRUE when this user has no personal signal yet and the instance's taste stood in.
+	//
+	// Worth distinguishing from plain `gravitySourced`: "the theme matched" and "you have not rated
+	// anything, so this is the house view" are different messages, and an instance whose feed is
+	// entirely fallback is a signal that onboarding is failing.
+	FellBackToInstanceTaste bool `json:"fellBackToInstanceTaste"`
+}
+
+// One factor in a recommendation's score.
+type RecommendationFactor struct {
+	// Which signal this is.
+	Source RecommendationSource `json:"source"`
+	// This term's contribution to the score, in [0,1].
+	Weight float64 `json:"weight"`
+	// The raw signal value before the blend, in [0,1].
+	Raw float64 `json:"raw"`
+}
+
+// Ranked recommendations, plus the blend that produced them.
+type RecommendationResult struct {
+	Recommendations []Recommendation `json:"recommendations"`
+	// The user's own gravity slider position, in [0,1]: 0 is pure personal, 1 is pure instance
+	// theme.
+	//
+	// Returned so a client can render the slider next to the results it produced, rather than
+	// leaving the user to guess why the list looks the way it does.
+	UserGravity float64 `json:"userGravity"`
+	// The instance's ceiling on its own taste's share. Present so a client can show how much room
+	// the theme actually has, which is different from how much it is using.
+	GravityMax float64 `json:"gravityMax"`
+	// TRUE when every result in this list is instance-sourced because the user has no personal
+	// signal yet.
+	//
+	// The operator's onboarding signal, and the reason this is on the result rather than derivable by
+	// a client: a client cannot compute it without reimplementing the fallback rule.
+	EntirelyInstanceSourced bool `json:"entirelyInstanceSourced"`
+}
+
+// The blend in force for the calling user.
+type RecommendationWeights struct {
+	// w_G: the instance's theme pull, already bounded by gravityMax.
+	Gravity float64 `json:"gravity"`
+	// w_P: what this user has rated, voted on and saved.
+	Personal float64 `json:"personal"`
+	// w_M: peer demand and cross-instance similarity.
+	Mesh float64 `json:"mesh"`
+	// The user's own slider position, in [0,1].
+	UserGravity float64 `json:"userGravity"`
+	// The instance's ceiling on w_G.
+	//
+	// Reported alongside the value it bounds so a client can distinguish "the cap is 0.5" from "the
+	// cap is 0.5 and gravity is currently 0.25".
+	GravityMax float64 `json:"gravityMax"`
+}
+
 type ResetPasswordInput struct {
 	Email string `json:"email"`
 }
@@ -3616,6 +3712,74 @@ func (e *PerformerSortEnum) UnmarshalJSON(b []byte) error {
 }
 
 func (e PerformerSortEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Which of the three signals decided a recommendation.
+type RecommendationSource string
+
+const (
+	// The instance's theme, i.e. an operator's taste.
+	RecommendationSourceGravity RecommendationSource = "gravity"
+	// What this user has rated, voted on or saved.
+	RecommendationSourcePersonal RecommendationSource = "personal"
+	// Peer demand and cross-instance similarity.
+	RecommendationSourceMesh RecommendationSource = "mesh"
+	// The blend had no single dominant term.
+	//
+	// Reported honestly rather than folded into one of the three. A result whose source cannot be
+	// named is a result nobody can reason about, and a client that must guess is a client that will
+	// guess wrong and mislead.
+	RecommendationSourceMixed RecommendationSource = "mixed"
+)
+
+var AllRecommendationSource = []RecommendationSource{
+	RecommendationSourceGravity,
+	RecommendationSourcePersonal,
+	RecommendationSourceMesh,
+	RecommendationSourceMixed,
+}
+
+func (e RecommendationSource) IsValid() bool {
+	switch e {
+	case RecommendationSourceGravity, RecommendationSourcePersonal, RecommendationSourceMesh, RecommendationSourceMixed:
+		return true
+	}
+	return false
+}
+
+func (e RecommendationSource) String() string {
+	return string(e)
+}
+
+func (e *RecommendationSource) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = RecommendationSource(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid RecommendationSource", str)
+	}
+	return nil
+}
+
+func (e RecommendationSource) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *RecommendationSource) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e RecommendationSource) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

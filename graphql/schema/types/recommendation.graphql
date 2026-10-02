@@ -1,0 +1,201 @@
+# Why this recommendation is in your feed (SPEC §7.25.4, §7.25.6).
+#
+# The third refusal of the theme feature, and the only one of the three that is about
+# HONESTY rather than about power. The other two are bounded (gravity ranks, never filters) and
+# unbypassable (the operator's cap). This one is about what the user is told.
+#
+# An instance theme that silently reorders a user's feed is an unlabelled editorial decision.
+# The user cannot tell whether an item is there because they rated its like, because peers
+# wanted it, or because an admin's theme pulled it up -- and a person who cannot tell cannot
+# meaningfully consent to any of it. So every ranked result carries WHY.
+#
+# ADDITIVE, and this is the hard constraint: SPEC §1 makes this schema a public compatibility
+# surface for the Stash app. These are all NEW types and NEW fields. No existing field changes
+# type or meaning, and nothing is widened to a union -- a union has no fields of its own, so an
+# existing client's `left { id }` would stop validating. §7.25's first EloMatchup attempt
+# passed build, vet, gofmt, codegen and the entire unit suite and broke every client; only the
+# integration suite caught it.
+
+"Which of the three signals decided a recommendation."
+enum RecommendationSource {
+  "The instance's theme, i.e. an operator's taste."
+  gravity
+  "What this user has rated, voted on or saved."
+  personal
+  "Peer demand and cross-instance similarity."
+  mesh
+
+  """
+  The blend had no single dominant term.
+
+  Reported honestly rather than folded into one of the three. A result whose source cannot be
+  named is a result nobody can reason about, and a client that must guess is a client that will
+  guess wrong and mislead.
+  """
+  mixed
+}
+
+"One factor in a recommendation's score."
+type RecommendationFactor {
+  "Which signal this is."
+  source: RecommendationSource!
+  "This term's contribution to the score, in [0,1]."
+  weight: Float!
+  "The raw signal value before the blend, in [0,1]."
+  raw: Float!
+}
+
+"""
+A ranked recommendation, with the reasoning the user is entitled to.
+
+Nothing here is optional. A ranked result with no explanation is exactly what the theme feature
+exists to avoid, so the shape has no way to express "returned without saying why".
+"""
+type RecommendationExplanation {
+  """
+  A short human-readable cause, e.g. "matches this instance's theme".
+
+  Suitable for display as-is. Clients that want to be more specific can read `factors` instead of
+  parsing this string.
+  """
+  reason: String!
+
+  "Which single signal decided the result, or `mixed` when none did."
+  dominant: RecommendationSource!
+
+  """
+  TRUE when the instance's theme was a deciding factor.
+
+  THIS IS THE LABEL. A client must surface it whenever it is true -- not as an optional extra,
+  but as part of rendering the result. An unlabelled theme pull is the failure mode this entire
+  section addresses, and a boolean a client may ignore is a boolean clients will ignore.
+
+  It is also true when the user has rated nothing and the score fell back to instance taste. That
+  case matters most: a brand-new user's feed is entirely gravity-sourced, and saying so is the
+  difference between honest onboarding and a mysterious feed.
+  """
+  gravitySourced: Boolean!
+
+  "Every term's contribution, so a client can explain the score rather than assert it."
+  factors: [RecommendationFactor!]!
+
+  """
+  TRUE when this user has no personal signal yet and the instance's taste stood in.
+
+  Worth distinguishing from plain `gravitySourced`: "the theme matched" and "you have not rated
+  anything, so this is the house view" are different messages, and an instance whose feed is
+  entirely fallback is a signal that onboarding is failing.
+  """
+  fellBackToInstanceTaste: Boolean!
+}
+
+"""
+A recommendation for one entity.
+"""
+type Recommendation {
+  "The entity. Non-null so a client can never render a row it cannot link to."
+  performer: Performer
+  scene: Scene
+
+  "The final score, higher ranks higher."
+  score: Float!
+
+  "The blend's weights actually used, after the operator's cap was applied."
+  gravityWeight: Float!
+  personalWeight: Float!
+  meshWeight: Float!
+
+  """
+  The reasoning the user is entitled to.
+
+  Non-null by design. See the type's doc comment.
+  """
+  explanation: RecommendationExplanation!
+}
+
+"Ranked recommendations, plus the blend that produced them."
+type RecommendationResult {
+  recommendations: [Recommendation!]!
+
+  """
+  The user's own gravity slider position, in [0,1]: 0 is pure personal, 1 is pure instance
+  theme.
+
+  Returned so a client can render the slider next to the results it produced, rather than
+  leaving the user to guess why the list looks the way it does.
+  """
+  userGravity: Float!
+
+  """
+  The instance's ceiling on its own taste's share. Present so a client can show how much room
+  the theme actually has, which is different from how much it is using.
+  """
+  gravityMax: Float!
+
+  """
+  TRUE when every result in this list is instance-sourced because the user has no personal
+  signal yet.
+
+  The operator's onboarding signal, and the reason this is on the result rather than derivable by
+  a client: a client cannot compute it without reimplementing the fallback rule.
+  """
+  entirelyInstanceSourced: Boolean!
+}
+
+extend type Query {
+  """
+  Recommended performers for the calling user, ranked.
+
+  Requires READ rather than VOTE: a recommendation list is something a user reads, not a
+  contribution, and gating discovery behind trust would mean a newly registered user cannot see
+  anything at all -- which is the opposite of what a recommendation surface is for.
+  """
+  recommendedPerformers(limit: Int): RecommendationResult! @hasRole(role: READ)
+
+  """
+  Recommended scenes for the calling user, ranked.
+
+  Requires READ for the same reason as recommendedPerformers.
+  """
+  recommendedScenes(limit: Int): RecommendationResult! @hasRole(role: READ)
+
+  """
+  How a recommendation for one performer would be explained, without ranking anything.
+
+  This exists so a client can label a result it obtained SOMEWHERE ELSE -- a search, a related
+  item, a link -- with the same reasoning the ranked surface would have used. Without it, a
+  client either renders no label (the failure this section prevents) or reimplements the scoring,
+  which is how two clients end up disagreeing about why the same item is ranked where it is.
+  """
+  explainPerformerRecommendation(id: ID!): RecommendationExplanation @hasRole(role: READ)
+
+  """
+  The blend the calling user is currently ranked with, and the cap bounding it.
+
+  Read-only and side-effect free: it reports the weights and the ceiling without ranking
+  anything. An operator can use it to confirm a cap took effect; a user can use it to see what
+  their slider position actually means.
+  """
+  recommendationWeights: RecommendationWeights! @hasRole(role: READ)
+}
+
+"The blend in force for the calling user."
+type RecommendationWeights {
+  "w_G: the instance's theme pull, already bounded by gravityMax."
+  gravity: Float!
+  "w_P: what this user has rated, voted on and saved."
+  personal: Float!
+  "w_M: peer demand and cross-instance similarity."
+  mesh: Float!
+
+  "The user's own slider position, in [0,1]."
+  userGravity: Float!
+
+  """
+  The instance's ceiling on w_G.
+
+  Reported alongside the value it bounds so a client can distinguish "the cap is 0.5" from "the
+  cap is 0.5 and gravity is currently 0.25".
+  """
+  gravityMax: Float!
+}

@@ -167,12 +167,28 @@ func (w Weights) Explain(g elo.GravityScore, personal, mesh float64) Explanation
 	pers := w.Personal * unit(personal)
 	meshT := w.Mesh * unit(mesh)
 
+	// A term can only be DOMINANT if it actually contributed, and this is a correctness fix
+	// rather than a refinement.
+	//
+	// The original selection was `dominant := TermPersonal; best := pers; switch { case grav >
+	// best: ... }`, which let a term whose contribution is ZERO be named dominant: `0 > 0` is
+	// false, so the winner depended on which term happened to be initialised, and a result the
+	// theme had no pull on could be reported as "matches this instance's theme" with
+	// GravitySourced=true.
+	//
+	// That is a FALSE CONSENT LABEL, which is the one outcome SPEC 7.25.4's labelling
+	// requirement exists to prevent -- and it is worse than no label at all, because it teaches
+	// a user that the label is unreliable noise. A term with no contribution cannot be the reason
+	// something was recommended.
+	//
+	// The initialisation is TermPersonal with best = pers, so a user with no personal signal
+	// still gets a non-empty dominant term rather than the zero value.
 	dominant := TermPersonal
 	best := pers
-	switch {
-	case grav > best:
+	if grav > best && grav > 0 {
 		dominant, best = TermGravity, grav
-	case meshT > best:
+	}
+	if meshT > best && meshT > 0 {
 		dominant, best = TermMesh, meshT
 	}
 
