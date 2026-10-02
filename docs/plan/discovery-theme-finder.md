@@ -2,9 +2,27 @@
 
 Spec: `docs/SPEC.md` §7.25 · Draft reviewed: `docs/track/INTAKE-2026-10-02-discovery-theme-finder.md`
 Written: 2026-10-02
-Status: steps 0-3 built (3b the delegation guards included); steps 4-5 unstarted
-Built: step 1 (additive matchup pairs), step 2 (discovery.Weights), step 3a (migration 111), step 3b (theme.Service, seven guards)
+Status: steps 0-3 built (3b the delegation guards included); step 4 unstarted; step 5 built in
+part (the service and the privacy gate, no GraphQL surface yet)
+Built: step 1 (additive matchup pairs), step 2 (discovery.Weights), step 3a (migration 111),
+step 3b (theme.Service, seven guards), step 5a (migration 114, internal/service/directory,
+20 tests incl. the privacy gate)
 Step 6 was discharged by the intake review. Gates in Definition of done.
+
+**STILL TO DO IN STEP 5**, and the ordering matters:
+
+1. **The anti-concentration slot is NOT built.** The plan names it as one of two rules that
+   keep the directory from becoming a monopoly funnel -- "a smaller community that fits slot",
+   so the largest instance is not automatically first. `List` currently orders by instance id
+   and nothing else. This is the half of the step that is about fairness rather than privacy,
+   and it is the reason the step is not done.
+2. **`graphql/schema/types/directory.graphql` does not exist.** The service is complete and
+   unreachable: `Query.instanceDirectory(filters)` with a "why it fits" explanation and an
+   explicit "what doesn't fit" list is specified and unbuilt. Until this lands the privacy
+   test's second half (`TestNoSchemaMutationAcceptsATasteVector`) has no schema to guard.
+3. **Signature verification is not performed.** `Publish` refuses to publish an UNSIGNED
+   profile, and the signature travels in the listing, but nothing verifies it: the column is
+   carried, not checked. `internal/security/signing` exists for this and is unwired.
 
 ## MIGRATION NUMBERS: 111 and up, NOT 109.
 
@@ -254,7 +272,17 @@ step makes it a **visible, bounded, labelled** pull rather than an invisible one
 - `TestTheOperatorCapCannotBeBypassedByADelegatedChange` — including via the GraphQL path,
   not just the service path.
 
-## STEP 5 — the instance finder  (NOT STARTED)
+## STEP 5 — the instance finder  (BUILT IN PART: service + privacy gate, no GraphQL yet)
+
+**Progress on the three claims this step makes below:**
+
+| The step claims | State |
+|---|---|
+| migration `112_instance_taste_profile.up.sql` | Built, as **114** — 112 and 113 were taken by the theme work in this same plan, so the draft's number was stale when written. |
+| `TestTheServerHasNoEndpointThatAcceptsRawQuizAnswers` | Built and **mutation-proven**: the first three versions of that test passed while a `submitQuizAnswers` mutation sat in the schema. See the commit message for the cause (a leading `\b` that cannot match inside camelCase) and the second cause (`filepath.Glob` has no recursive `**`). |
+| "publish a signed profile, list instances, return fit explanations" | Publish, Unpublish, Own, Compute, List and PublishedProfiles are all built. **Fit explanations are computed but not yet returned to a client** — no GraphQL surface. |
+| "**no pay-to-rank**" | Enforced by ABSENCE: the listing query selects no rank column, so there is nothing to buy. Stated as a constraint on the SQL, not a code path that could be bypassed. |
+| "a 'smaller community that fits' slot" | **NOT BUILT.** The remaining fairness half of this step. |
 
 A public, signed, aggregate taste profile plus a client-side match. **The privacy property is
 the design**: the client downloads published profiles and computes similarity locally, so the

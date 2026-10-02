@@ -151,6 +151,8 @@ WHERE
     AND ($6::DOUBLE PRECISION IS NULL
         OR (i.capability_profile ->> 'uptime')::DOUBLE PRECISION
            >= $6::DOUBLE PRECISION)
+ORDER BY p.sample_size ASC NULLS LAST, p.computed_at DESC NULLS LAST, i.id
+
 LIMIT $8 OFFSET $7
 `
 
@@ -194,6 +196,25 @@ type ListDirectoryInstancesRow struct {
 // every instance can add rows to -- is a denial-of-service vector reachable from a READ role.
 // The service also bounds the value (directory.maxPageSize), so a caller cannot ask for the whole
 // table; this LIMIT is the second of the two bounds, not the only one.
+// THE ANTI-CONCENTRATION SLOT (SPEC 7.25.7: "a smaller community that fits, so the largest
+// instance is not automatically first", beside "no pay-to-rank").
+//
+// It is a TIE-BREAK on sample_size, NOT a promotion for small instances, and that shape is
+// deliberate on three counts:
+//
+//  1. IT CANNOT BE PAY-TO-RANK. First place is not for sale, because the slot only decides
+//     between instances of EQUAL fit -- it never promotes anyone above a better fit.
+//  2. IT CANNOT KEY ON MEMBER COUNT. `users` has NO instance linkage (migration 96 creates
+//     `instances`; nothing maps a user to one), so a remote instance's member count is not
+//     knowable server-side, and a SELF-REPORTED one is the pay-to-rank vector 7.25.8 forbids:
+//     an operator who wanted the slot would simply lie downward. So "smaller community" is
+//     read here as "rests on less evidence", which nobody can buy.
+//  3. IT MUST NOT REWARD SILENCE. An unpublished profile is all-NULL in the LEFT JOIN, so the
+//     default NULLS FIRST would rank a declining instance as the smallest community and put
+//     it at the front. NULLS LAST is the entire defence.
+//
+// sample_size ASC (smaller evidence base first), then computed_at DESC for freshness, then
+// id for determinism -- an unstable ORDER BY makes OFFSET return a row twice or skip it.
 func (q *Queries) ListDirectoryInstances(ctx context.Context, arg ListDirectoryInstancesParams) ([]ListDirectoryInstancesRow, error) {
 	rows, err := q.db.Query(ctx, listDirectoryInstances,
 		arg.FilterLanguage,
