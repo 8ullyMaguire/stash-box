@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/service/elo"
 )
 
@@ -79,15 +80,20 @@ func Default(gMax GMax) Weights {
 	return DefaultWeights.ClampGravity(gMax)
 }
 
-// ClampGravity returns w with its Gravity term bounded by the cap. Exported because a
-// resolver building Weights from config must call it, and the test asserts that path
-// separately from Score's own clamp.
+// ClampGravity returns w with its Gravity term bounded by the cap.
+//
+// It DELEGATES to config.ClampThemeShare rather than reimplementing the bound. The cap is
+// enforced here, in the theme service, and now in config -- and three copies of "what counts
+// as a legal share" is how they come to disagree at the edges that matter. A NaN passes a
+// naive range check, so a second implementation that forgets it fails OPEN, which for a cap
+// means unbounded steering.
+//
+// Delegating also means the cap has one definition to test. config.TestClampThemeShareBounds
+// covers the boundary; this covers the wiring.
 func (w Weights) ClampGravity(gMax GMax) Weights {
-	g := w.Gravity
-	if g < 0 {
-		g = 0
-	}
-	if cap := float64(gMax); g > cap {
+	cap := float64(config.ClampThemeShare(float64(gMax)))
+	g := config.ClampThemeShare(w.Gravity)
+	if g > cap {
 		g = cap
 	}
 	w.Gravity = g

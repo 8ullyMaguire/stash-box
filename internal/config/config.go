@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"math"
 	"time"
 
 	"github.com/spf13/viper"
@@ -93,6 +94,21 @@ type config struct {
 	EditUpdateMinTrustLevel int `mapstructure:"edit_update_min_trust_level"`
 	// Require all scene create edits to be submitted via drafts
 	RequireSceneDraft bool `mapstructure:"require_scene_draft"`
+	// Maximum share of any ranking the instance theme may take (SPEC 7.25.6).
+	//
+	// A CAP, not a weight. It bounds w_G, and no path -- including a delegated theme
+	// change (SPEC 7.25.5) -- may exceed it. DefaultThemeGMax is the starting value; the
+	// real bound is operator policy and SPEC 7.25.6 deliberately leaves it open.
+	ThemeGMax float64 `mapstructure:"theme_g_max"`
+	// Where a user's gravity slider sits before they touch it: 0 = pure personal,
+	// 1 = pure instance theme.
+	//
+	// The default is MID-WAY and not the cap. A user who has never chosen a position is
+	// not being steered by a theme they did not opt into, and a default AT the cap would
+	// make every new user's feed the instance's taste before they see the slider that
+	// changes it. See TestTheThemeSliderDefaultSitsBelowTheCap.
+	ThemeDefault float64 `mapstructure:"theme_default"`
+
 	// Require the TagRole or Admin to edit tags
 	RequireTagRole bool `mapstructure:"require_tag_role"`
 	// Show the genital attribute fields on performers. Disabled by default. An
@@ -194,6 +210,8 @@ var C = &config{
 	EditUpdateMinTrustLevel: -1,
 	RequireSceneDraft:       false,
 	RequireTagRole:          false,
+	ThemeGMax:               DefaultThemeGMax,
+	ThemeDefault:            DefaultThemeDefault,
 	// Upstream #1269: genital attributes are opt-in per instance. The default stays
 	// false because the feature is not what every instance wants exposed.
 	EnableGenitalAttributes: false,
@@ -629,6 +647,59 @@ func ClampEditUpdateMinTrustLevel(v int) int {
 
 func GetRequireSceneDraft() bool {
 	return C.RequireSceneDraft
+}
+
+// Starting values for the theme's gravity cap and slider default (SPEC 7.25.6).
+//
+// Both are STARTING VALUES rather than findings. The spec deliberately leaves the real bound
+// to operator policy, because how hard an instance's taste should pull is a question about
+// that instance's community, not a constant this codebase can decide.
+const (
+	// DefaultThemeGMax is the cap an instance gets until an operator moves it.
+	DefaultThemeGMax = 0.5
+	// DefaultThemeDefault is the slider's resting position: half way between pure personal
+	// and pure instance theme.
+	//
+	// Strictly below the cap on purpose. SPEC 7.25.6 says the default sits mid-way and not
+	// at the cap, and the difference is consent: a default at the cap would make every new
+	// user's feed the instance's taste before they have seen the control that changes it.
+	DefaultThemeDefault = 0.25
+)
+
+// GetThemeGMax returns the operator's cap on the theme's share of any ranking.
+func GetThemeGMax() float64 {
+	return ClampThemeShare(C.ThemeGMax)
+}
+
+// GetThemeDefault returns where a user's gravity slider rests before they touch it.
+func GetThemeDefault() float64 {
+	return ClampThemeShare(C.ThemeDefault)
+}
+
+// ClampThemeShare bounds a configured share to [0,1] and is EXPORTED so every enforcement
+// point uses one implementation.
+//
+// This is the cap's single definition. SPEC 7.25.6 requires the bound to hold through any
+// path, and the first version of this enforced it in exactly two places -- the discovery
+// ranker and the theme service. Two is already the wrong number: a third caller
+// reimplementing the bound with a different edge is a cap that holds until it does not.
+// Follows ClampEditUpdateMinTrustLevel, which exists for the same reason.
+//
+// FAILS SAFE in both directions, which for a share are different: a value outside [0,1]
+// clamps to the nearest bound rather than passing through, and a NaN becomes 0 -- no pull --
+// rather than propagating. NaN fails every comparison, so a naive range check would let it
+// through and poison a ranking silently.
+func ClampThemeShare(v float64) float64 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
 }
 
 func GetRequireTagRole() bool {
