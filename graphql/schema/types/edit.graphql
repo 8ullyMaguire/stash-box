@@ -113,6 +113,19 @@ type EditRebaseProposal {
   "The fields a rebase would carry over, sorted. Empty when not applicable."
   fields: [String!]!
 }
+# The membership diff for one edit's image change.
+type EditImageDiff {
+  "The images this edit proposes to attach."
+  added: [ID!]!
+  "The images this edit proposes to detach."
+  removed: [ID!]!
+  "Images the edit adds that the entity has since gained anyway: the intent is overtaken."
+  already_present: [ID!]!
+  "Images the edit removes that the entity no longer has: the edit is behind."
+  removed_already_gone: [ID!]!
+  "True when the edit proposes no membership change at all."
+  unchanged: Boolean!
+}
 type Edit {
     id: ID!
     user: User
@@ -159,6 +172,17 @@ type Edit {
     and the three-way detail for a person to resolve.
     """
     rebase: EditRebaseProposal
+    """
+    The image membership change this edit proposes, and whether it still holds.
+    
+    Null when the edit carries no image proposal, which is most edits. An image set is the one
+    relationship whose CURRENT value genuinely exists -- the entity has a set of image ids now --
+    so the three-way comparison is well defined here where it is not for other relationships.
+    
+    This is a MEMBERSHIP diff, not a picture diff: which image ids enter and leave. There is no
+    history of a swapped image file to show, so nothing here claims to be one.
+    """
+    image_diff: EditImageDiff
     """Is the edit considered destructive."""
     destructive: Boolean!
     status: VoteStatusEnum!

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gofrs/uuid"
+
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/dataloader"
@@ -422,3 +424,78 @@ func describeStale(f edit.StaleField) string {
 	return fmt.Sprintf("changed %s from %q to %q, but the edit proposes %q",
 		f.Field, f.Original, f.Current, f.Proposed)
 }
+
+// ImageDiff reports the image membership change this edit proposes, and whether it still holds.
+//
+// NULL when the edit carries no image proposal -- most edits do not -- so the absence means "not
+// applicable", not "unchanged". An edit that genuinely proposes no image change reports
+// `unchanged: true` instead, and the difference is worth keeping: one is a claim, the other is an
+// admission.
+func (r *editResolver) ImageDiff(ctx context.Context, obj *models.Edit) (*models.EditImageDiff, error) {
+	// Cheap pre-check from the payload alone, so an edit with no image work never pays for a
+	// target fetch. Reading the stored payload is the same source the diff itself uses.
+	proposal, err := edit.ImageDiffFor(obj, nil)
+	if err != nil {
+		return nil, nil
+	}
+	if !proposal.Any() {
+		return nil, nil
+	}
+
+	var status models.VoteStatusEnum
+	utils.ResolveEnumString(obj.Status, &status)
+	if status != models.VoteStatusEnumPending {
+		// The entity it described is history; there is no current set to compare against.
+		return nil, nil
+	}
+
+	current, ok, err := r.currentImageIDs(ctx, obj)
+	if err != nil || !ok {
+		return nil, nil
+	}
+
+	d, err := edit.ImageDiffFor(obj, current)
+	if err != nil {
+		return nil, nil
+	}
+
+	// The uuids go through as-is. My first version rendered them with idStrings() on the theory
+	// that the schema wanted strings; the generated field is []uuid.UUID, because the ID scalar
+	// marshals from the value itself. So the conversion was not merely unnecessary, it was the
+	// wrong type -- and a conversion that looks reasonable is how a wrong-type bug ships.
+	return &models.EditImageDiff{
+		Added:              d.Added,
+		Removed:            d.Removed,
+		AlreadyPresent:     d.AlreadyPresent,
+		RemovedAlreadyGone: d.RemovedAlreadyGone,
+		Unchanged:          d.Unchanged,
+	}, nil
+}
+
+// currentImageIDs reads the entity's present image membership through the dataloader.
+//
+// ok=false when the target or its type has no image concept -- notably a TAG, which carries no
+// images and for which no loader exists. That is reported as "no current set" rather than an empty
+// set, so a tag edit yields no image diff instead of claiming its images are unchanged.
+func (r *editResolver) currentImageIDs(ctx context.Context, obj *models.Edit) ([]uuid.UUID, bool, error) {
+	target, err := r.services.Edit().GetEditTarget(ctx, obj.ID)
+	if err != nil || target == nil {
+		return nil, false, err
+	}
+
+	dl := dataloader.For(ctx)
+	switch t := target.(type) {
+	case *models.Scene:
+		ids, err := dl.SceneImageIDsByID.Load(t.ID)
+		return ids, true, err
+	case *models.Performer:
+		ids, err := dl.PerformerImageIDsByID.Load(t.ID)
+		return ids, true, err
+	case *models.Studio:
+		ids, err := dl.StudioImageIDsByID.Load(t.ID)
+		return ids, true, err
+	}
+	return nil, false, nil
+}
+
+// (idStrings is gone: the generated model takes []uuid.UUID, not []string. See ImageDiff.)

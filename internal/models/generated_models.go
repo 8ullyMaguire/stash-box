@@ -281,6 +281,19 @@ type EditDiffLine struct {
 	Description string `json:"description"`
 }
 
+type EditImageDiff struct {
+	// The images this edit proposes to attach.
+	Added []uuid.UUID `json:"added"`
+	// The images this edit proposes to detach.
+	Removed []uuid.UUID `json:"removed"`
+	// Images the edit adds that the entity has since gained anyway: the intent is overtaken.
+	AlreadyPresent []uuid.UUID `json:"already_present"`
+	// Images the edit removes that the entity no longer has: the edit is behind.
+	RemovedAlreadyGone []uuid.UUID `json:"removed_already_gone"`
+	// True when the edit proposes no membership change at all.
+	Unchanged bool `json:"unchanged"`
+}
+
 type EditInput struct {
 	// Not required for create type
 	ID        *uuid.UUID    `json:"id,omitempty"`

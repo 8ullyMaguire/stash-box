@@ -184,6 +184,7 @@ type ComplexityRoot struct {
 		Diff         func(childComplexity int) int
 		Expires      func(childComplexity int) int
 		ID           func(childComplexity int) int
+		ImageDiff    func(childComplexity int) int
 		MergeSources func(childComplexity int) int
 		OldDetails   func(childComplexity int) int
 		Operation    func(childComplexity int) int
@@ -218,6 +219,14 @@ type ComplexityRoot struct {
 		Field       func(childComplexity int) int
 		NewValue    func(childComplexity int) int
 		OldValue    func(childComplexity int) int
+	}
+
+	EditImageDiff struct {
+		Added              func(childComplexity int) int
+		AlreadyPresent     func(childComplexity int) int
+		Removed            func(childComplexity int) int
+		RemovedAlreadyGone func(childComplexity int) int
+		Unchanged          func(childComplexity int) int
 	}
 
 	EditRebaseProposal struct {
@@ -1258,6 +1267,7 @@ type EditResolver interface {
 	Diff(ctx context.Context, obj *Edit) ([]EditDiffLine, error)
 	Stale(ctx context.Context, obj *Edit) (*EditStaleness, error)
 	Rebase(ctx context.Context, obj *Edit) (*EditRebaseProposal, error)
+	ImageDiff(ctx context.Context, obj *Edit) (*EditImageDiff, error)
 	Destructive(ctx context.Context, obj *Edit) (bool, error)
 	Status(ctx context.Context, obj *Edit) (VoteStatusEnum, error)
 
@@ -2041,6 +2051,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Edit.ID(childComplexity), true
+	case "Edit.image_diff":
+		if e.ComplexityRoot.Edit.ImageDiff == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Edit.ImageDiff(childComplexity), true
 	case "Edit.merge_sources":
 		if e.ComplexityRoot.Edit.MergeSources == nil {
 			break
@@ -2211,6 +2227,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.EditDiffLine.OldValue(childComplexity), true
+
+	case "EditImageDiff.added":
+		if e.ComplexityRoot.EditImageDiff.Added == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditImageDiff.Added(childComplexity), true
+	case "EditImageDiff.already_present":
+		if e.ComplexityRoot.EditImageDiff.AlreadyPresent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditImageDiff.AlreadyPresent(childComplexity), true
+	case "EditImageDiff.removed":
+		if e.ComplexityRoot.EditImageDiff.Removed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditImageDiff.Removed(childComplexity), true
+	case "EditImageDiff.removed_already_gone":
+		if e.ComplexityRoot.EditImageDiff.RemovedAlreadyGone == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditImageDiff.RemovedAlreadyGone(childComplexity), true
+	case "EditImageDiff.unchanged":
+		if e.ComplexityRoot.EditImageDiff.Unchanged == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditImageDiff.Unchanged(childComplexity), true
 
 	case "EditRebaseProposal.applicable":
 		if e.ComplexityRoot.EditRebaseProposal.Applicable == nil {
@@ -8115,6 +8162,19 @@ type EditRebaseProposal {
   "The fields a rebase would carry over, sorted. Empty when not applicable."
   fields: [String!]!
 }
+# The membership diff for one edit's image change.
+type EditImageDiff {
+  "The images this edit proposes to attach."
+  added: [ID!]!
+  "The images this edit proposes to detach."
+  removed: [ID!]!
+  "Images the edit adds that the entity has since gained anyway: the intent is overtaken."
+  already_present: [ID!]!
+  "Images the edit removes that the entity no longer has: the edit is behind."
+  removed_already_gone: [ID!]!
+  "True when the edit proposes no membership change at all."
+  unchanged: Boolean!
+}
 type Edit {
     id: ID!
     user: User
@@ -8161,6 +8221,17 @@ type Edit {
     and the three-way detail for a person to resolve.
     """
     rebase: EditRebaseProposal
+    """
+    The image membership change this edit proposes, and whether it still holds.
+    
+    Null when the edit carries no image proposal, which is most edits. An image set is the one
+    relationship whose CURRENT value genuinely exists -- the entity has a set of image ids now --
+    so the three-way comparison is well defined here where it is not for other relationships.
+    
+    This is a MEMBERSHIP diff, not a picture diff: which image ids enter and leave. There is no
+    history of a swapped image file to show, so nothing here claims to be one.
+    """
+    image_diff: EditImageDiff
     """Is the edit considered destructive."""
     destructive: Boolean!
     status: VoteStatusEnum!
@@ -11989,6 +12060,8 @@ func (ec *executionContext) childFields_Edit(ctx context.Context, field graphql.
 		return ec.fieldContext_Edit_stale(ctx, field)
 	case "rebase":
 		return ec.fieldContext_Edit_rebase(ctx, field)
+	case "image_diff":
+		return ec.fieldContext_Edit_image_diff(ctx, field)
 	case "destructive":
 		return ec.fieldContext_Edit_destructive(ctx, field)
 	case "status":
@@ -12047,6 +12120,22 @@ func (ec *executionContext) childFields_EditDiffLine(ctx context.Context, field 
 		return ec.fieldContext_EditDiffLine_description(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EditDiffLine", field.Name)
+}
+
+func (ec *executionContext) childFields_EditImageDiff(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "added":
+		return ec.fieldContext_EditImageDiff_added(ctx, field)
+	case "removed":
+		return ec.fieldContext_EditImageDiff_removed(ctx, field)
+	case "already_present":
+		return ec.fieldContext_EditImageDiff_already_present(ctx, field)
+	case "removed_already_gone":
+		return ec.fieldContext_EditImageDiff_removed_already_gone(ctx, field)
+	case "unchanged":
+		return ec.fieldContext_EditImageDiff_unchanged(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EditImageDiff", field.Name)
 }
 
 func (ec *executionContext) childFields_EditRebaseProposal(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -17649,6 +17738,38 @@ func (ec *executionContext) fieldContext_Edit_rebase(_ context.Context, field gr
 	return fc, nil
 }
 
+func (ec *executionContext) _Edit_image_diff(ctx context.Context, field graphql.CollectedField, obj *Edit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Edit_image_diff(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Edit().ImageDiff(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *EditImageDiff) graphql.Marshaler {
+			return ec.marshalOEditImageDiff2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditImageDiff(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Edit_image_diff(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Edit",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EditImageDiff(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Edit_destructive(ctx context.Context, field graphql.CollectedField, obj *Edit) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18171,6 +18292,121 @@ func (ec *executionContext) _EditDiffLine_description(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_EditDiffLine_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("EditDiffLine", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditImageDiff_added(ctx context.Context, field graphql.CollectedField, obj *EditImageDiff) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditImageDiff_added(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Added, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2ᚕgithubᚗcomᚋgofrsᚋuuidᚐUUIDᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditImageDiff_added(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditImageDiff", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _EditImageDiff_removed(ctx context.Context, field graphql.CollectedField, obj *EditImageDiff) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditImageDiff_removed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Removed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2ᚕgithubᚗcomᚋgofrsᚋuuidᚐUUIDᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditImageDiff_removed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditImageDiff", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _EditImageDiff_already_present(ctx context.Context, field graphql.CollectedField, obj *EditImageDiff) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditImageDiff_already_present(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AlreadyPresent, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2ᚕgithubᚗcomᚋgofrsᚋuuidᚐUUIDᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditImageDiff_already_present(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditImageDiff", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _EditImageDiff_removed_already_gone(ctx context.Context, field graphql.CollectedField, obj *EditImageDiff) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditImageDiff_removed_already_gone(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RemovedAlreadyGone, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2ᚕgithubᚗcomᚋgofrsᚋuuidᚐUUIDᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditImageDiff_removed_already_gone(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditImageDiff", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _EditImageDiff_unchanged(ctx context.Context, field graphql.CollectedField, obj *EditImageDiff) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditImageDiff_unchanged(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Unchanged, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditImageDiff_unchanged(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditImageDiff", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _EditRebaseProposal_applicable(ctx context.Context, field graphql.CollectedField, obj *EditRebaseProposal) (ret graphql.Marshaler) {
@@ -51517,6 +51753,44 @@ func (ec *executionContext) _Edit(ctx context.Context, sel ast.SelectionSet, obj
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "image_diff":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Edit_image_diff(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "destructive":
 			field := field
 
@@ -52152,6 +52426,64 @@ func (ec *executionContext) _EditDiffLine(ctx context.Context, sel ast.Selection
 			}
 		case "description":
 			out.Values[i] = ec._EditDiffLine_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var editImageDiffImplementors = []string{"EditImageDiff"}
+
+func (ec *executionContext) _EditImageDiff(ctx context.Context, sel ast.SelectionSet, obj *EditImageDiff) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, editImageDiffImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EditImageDiff")
+		case "added":
+			out.Values[i] = ec._EditImageDiff_added(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removed":
+			out.Values[i] = ec._EditImageDiff_removed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "already_present":
+			out.Values[i] = ec._EditImageDiff_already_present(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removed_already_gone":
+			out.Values[i] = ec._EditImageDiff_removed_already_gone(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unchanged":
+			out.Values[i] = ec._EditImageDiff_unchanged(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -68454,6 +68786,13 @@ func (ec *executionContext) marshalOEditDetails2githubᚗcomᚋstashappᚋstash�
 		return graphql.Null
 	}
 	return ec._EditDetails(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOEditImageDiff2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditImageDiff(ctx context.Context, sel ast.SelectionSet, v *EditImageDiff) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._EditImageDiff(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOEditRebaseProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditRebaseProposal(ctx context.Context, sel ast.SelectionSet, v *EditRebaseProposal) graphql.Marshaler {
