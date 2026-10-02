@@ -179,6 +179,33 @@ type Querier interface {
 	// difference would only show up if the column were ever relaxed.
 	CountLintFindingsForPair(ctx context.Context, arg CountLintFindingsForPairParams) (int64, error)
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
+	// The banner INSIDE THE FORM, which is a different question from the entity page's.
+	//
+	// "This author already has N pending edits on this scene" is about the work that would be
+	// ADDITIONAL, whereas the entity page's count is about the queue. They are deliberately separate
+	// numbers rather than one field with two meanings: an author with two of their own pending edits on
+	// a scene that has eight pending from everyone else needs to see both, and a client that tried to
+	// derive one from the other would be wrong in a way that is hard to notice.
+	//
+	// `user_id` is nullable in the schema, and `= NULL` is never true, so an edit with no author is
+	// excluded from the author's own count. That is correct: the form is asking what THIS user has
+	// outstanding, and an edit with no author is not theirs.
+	CountPendingEditsByUserAndTarget(ctx context.Context, arg CountPendingEditsByUserAndTargetParams) (int, error)
+	// The banner for a PERFORMER. See CountPendingSceneEdits for the reasoning; it is identical and
+	// deliberately not generalised, because a single query over all four target types would have to
+	// LEFT JOIN four tables and could count one edit against several entities.
+	CountPendingPerformerEdits(ctx context.Context, performerID uuid.UUID) (int, error)
+	// The "N pending edits" banner for a SCENE (SPEC §7.26 phase B, #2). Read-only; no migration,
+	// because the target is already a join table and `scene_edits_scene_idx` is already indexed.
+	//
+	// `status = 'PENDING'` and not `status <> 'REJECTED'`: a pending edit is one state, and an
+	// open-ended filter will start counting CANCELED edits the day anyone cancels one. A banner that
+	// over-counts teaches people to ignore it, which is worse than no banner.
+	CountPendingSceneEdits(ctx context.Context, sceneID uuid.UUID) (int, error)
+	// The banner for a STUDIO. See CountPendingSceneEdits.
+	CountPendingStudioEdits(ctx context.Context, studioID uuid.UUID) (int, error)
+	// The banner for a TAG. See CountPendingSceneEdits.
+	CountPendingTagEdits(ctx context.Context, tagID uuid.UUID) (int, error)
 	CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error)
 	// How many instances are in the directory at all.
 	//

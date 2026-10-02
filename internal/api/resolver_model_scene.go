@@ -115,3 +115,21 @@ func (r *sceneResolver) Created(ctx context.Context, obj *models.Scene) (*time.T
 func (r *sceneResolver) Updated(ctx context.Context, obj *models.Scene) (*time.Time, error) {
 	return &obj.UpdatedAt, nil
 }
+
+// PendingEditCount is the ENTITY PAGE's half of the "N pending edits" banner (SPEC §7.26 phase B).
+//
+// Returns a POINTER because the schema field is nullable, and the reason it is nullable is the
+// reason this returns one: whether a caller may see queue information is the caller's business, not
+// this field's. `null` means "not available to you", which a client can act on -- hide the banner.
+// `0` would be a claim about the world, and this resolver is not entitled to make it.
+//
+// Not routed through the dataloader that `Scene.edits` uses. That loader returns the edits
+// themselves, and the banner needs a COUNT of a filtered subset; counting a paged list in Go would
+// be wrong the moment the list is paged, and wrong silently, since the first page looks complete.
+func (r *sceneResolver) PendingEditCount(ctx context.Context, obj *models.Scene) (*int, error) {
+	count, err := r.services.Edit().CountPendingForScene(ctx, obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &count, nil
+}

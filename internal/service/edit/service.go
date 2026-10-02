@@ -1778,3 +1778,59 @@ func (s *Edit) LoadCommentsByIds(ctx context.Context, ids []uuid.UUID) ([]*model
 		converter.EditCommentToModelPtr,
 	)
 }
+
+// CountPendingByUserAndTarget returns how many of a user's PENDING edits already target a scene --
+// the form's half of the "N pending edits" banner (SPEC §7.26 phase B).
+//
+// SEPARATE FROM THE QUEUE COUNT, and that separation is the point: the entity page's number answers
+// "how much work is queued on this scene" and this answers "how much of it is mine". An author with
+// two pending edits of their own on a scene that has eight from everyone else needs both, and a
+// client deriving one from the other would be wrong invisibly.
+//
+// `userID` is required rather than optional even though `edits.user_id` is nullable: this counts a
+// SPECIFIC user's work, and an edit with no author is nobody's outstanding form. A nil-tolerant
+// signature would invite a caller to pass nil meaning "anyone", which is the other query.
+func (s *Edit) CountPendingByUserAndTarget(ctx context.Context, sceneID, userID uuid.UUID) (int, error) {
+	// `uuid.NullUUID` and not a bare UUID: `edits.user_id` is NULLABLE, so sqlc generated a null
+	// type even though this query's predicate makes NULL irrelevant (`user_id = NULL` is never
+	// true, so an authorless edit is nobody's outstanding form). The wrapper is what lets the
+	// column stay nullable without this signature growing a *uuid.UUID that callers could pass nil
+	// into -- and a nil there would silently turn the query into the "anyone" one.
+	count, err := s.queries.CountPendingEditsByUserAndTarget(ctx, queries.CountPendingEditsByUserAndTargetParams{
+		SceneID: sceneID,
+		UserID:  uuid.NullUUID{UUID: userID, Valid: true},
+	})
+	if err != nil {
+		return 0, err
+	}
+	return int(count), nil
+}
+
+// CountPendingForScene returns how many PENDING edits target a scene, from anyone -- the entity
+// page's half of the banner.
+//
+// A COUNT AND NOT A LIST on purpose. A client that wants the edits already has `Query.findEdits`
+// filtered by status; what it cannot get without paging the whole list is the NUMBER, and a client
+// that estimated it would be wrong.
+func (s *Edit) CountPendingForScene(ctx context.Context, sceneID uuid.UUID) (int, error) {
+	return s.queries.CountPendingSceneEdits(ctx, sceneID)
+}
+
+// CountPendingForPerformer, CountPendingForStudio and CountPendingForTag exist so every editable
+// entity can carry the banner, and they are NOT folded into one method taking a target type.
+//
+// A single method would need a `switch` over target type, and the whole reason for four separate
+// queries is that an edit has exactly ONE target: the same query expressed as a CASE over four LEFT
+// JOINs can count one edit against several entities, which is a wrong number rather than a slow one.
+// Four thin methods over four indexed queries is the boring version that cannot do that.
+func (s *Edit) CountPendingForPerformer(ctx context.Context, performerID uuid.UUID) (int, error) {
+	return s.queries.CountPendingPerformerEdits(ctx, performerID)
+}
+
+func (s *Edit) CountPendingForStudio(ctx context.Context, studioID uuid.UUID) (int, error) {
+	return s.queries.CountPendingStudioEdits(ctx, studioID)
+}
+
+func (s *Edit) CountPendingForTag(ctx context.Context, tagID uuid.UUID) (int, error) {
+	return s.queries.CountPendingTagEdits(ctx, tagID)
+}

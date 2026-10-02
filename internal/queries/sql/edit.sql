@@ -494,3 +494,61 @@ UNION ALL
 SELECT id, 'STUDIO'::TEXT FROM studios WHERE id = ANY(sqlc.arg(ids)::UUID[])
 UNION ALL
 SELECT id, 'TAG'::TEXT FROM tags WHERE id = ANY(sqlc.arg(ids)::UUID[]);
+
+-- name: CountPendingSceneEdits :one
+-- The "N pending edits" banner for a SCENE (SPEC §7.26 phase B, #2). Read-only; no migration,
+-- because the target is already a join table and `scene_edits_scene_idx` is already indexed.
+--
+-- `status = 'PENDING'` and not `status <> 'REJECTED'`: a pending edit is one state, and an
+-- open-ended filter will start counting CANCELED edits the day anyone cancels one. A banner that
+-- over-counts teaches people to ignore it, which is worse than no banner.
+SELECT count(*)::INT
+FROM edits e
+JOIN scene_edits se ON se.edit_id = e.id
+WHERE se.scene_id = $1
+  AND e.status = 'PENDING';
+
+-- name: CountPendingPerformerEdits :one
+-- The banner for a PERFORMER. See CountPendingSceneEdits for the reasoning; it is identical and
+-- deliberately not generalised, because a single query over all four target types would have to
+-- LEFT JOIN four tables and could count one edit against several entities.
+SELECT count(*)::INT
+FROM edits e
+JOIN performer_edits pe ON pe.edit_id = e.id
+WHERE pe.performer_id = $1
+  AND e.status = 'PENDING';
+
+-- name: CountPendingStudioEdits :one
+-- The banner for a STUDIO. See CountPendingSceneEdits.
+SELECT count(*)::INT
+FROM edits e
+JOIN studio_edits ste ON ste.edit_id = e.id
+WHERE ste.studio_id = $1
+  AND e.status = 'PENDING';
+
+-- name: CountPendingTagEdits :one
+-- The banner for a TAG. See CountPendingSceneEdits.
+SELECT count(*)::INT
+FROM edits e
+JOIN tag_edits te ON te.edit_id = e.id
+WHERE te.tag_id = $1
+  AND e.status = 'PENDING';
+
+-- name: CountPendingEditsByUserAndTarget :one
+-- The banner INSIDE THE FORM, which is a different question from the entity page's.
+--
+-- "This author already has N pending edits on this scene" is about the work that would be
+-- ADDITIONAL, whereas the entity page's count is about the queue. They are deliberately separate
+-- numbers rather than one field with two meanings: an author with two of their own pending edits on
+-- a scene that has eight pending from everyone else needs to see both, and a client that tried to
+-- derive one from the other would be wrong in a way that is hard to notice.
+--
+-- `user_id` is nullable in the schema, and `= NULL` is never true, so an edit with no author is
+-- excluded from the author's own count. That is correct: the form is asking what THIS user has
+-- outstanding, and an edit with no author is not theirs.
+SELECT count(*)::INT
+FROM edits e
+JOIN scene_edits se ON se.edit_id = e.id
+WHERE se.scene_id = $1
+  AND e.user_id = $2
+  AND e.status = 'PENDING';

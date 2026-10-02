@@ -783,6 +783,7 @@ type ComplexityRoot struct {
 		Me                             func(childComplexity int) int
 		MyIdentificationDetectiveScore func(childComplexity int) int
 		OpenThemeProposals             func(childComplexity int) int
+		PendingEditCountForScene       func(childComplexity int, sceneID uuid.UUID) int
 		PerformerChangelog             func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		QueryEdits                     func(childComplexity int, input EditQueryInput) int
 		QueryExistingPerformer         func(childComplexity int, input QueryExistingPerformerInput) int
@@ -930,26 +931,27 @@ type ComplexityRoot struct {
 	}
 
 	Scene struct {
-		Code           func(childComplexity int) int
-		Completion     func(childComplexity int) int
-		Created        func(childComplexity int) int
-		Date           func(childComplexity int) int
-		Deleted        func(childComplexity int) int
-		Details        func(childComplexity int) int
-		Director       func(childComplexity int) int
-		Duration       func(childComplexity int) int
-		Edits          func(childComplexity int) int
-		Fingerprints   func(childComplexity int, isSubmitted *bool) int
-		ID             func(childComplexity int) int
-		Images         func(childComplexity int) int
-		Performers     func(childComplexity int) int
-		ProductionDate func(childComplexity int) int
-		ReleaseDate    func(childComplexity int) int
-		Studio         func(childComplexity int) int
-		Tags           func(childComplexity int) int
-		Title          func(childComplexity int) int
-		Updated        func(childComplexity int) int
-		Urls           func(childComplexity int) int
+		Code             func(childComplexity int) int
+		Completion       func(childComplexity int) int
+		Created          func(childComplexity int) int
+		Date             func(childComplexity int) int
+		Deleted          func(childComplexity int) int
+		Details          func(childComplexity int) int
+		Director         func(childComplexity int) int
+		Duration         func(childComplexity int) int
+		Edits            func(childComplexity int) int
+		Fingerprints     func(childComplexity int, isSubmitted *bool) int
+		ID               func(childComplexity int) int
+		Images           func(childComplexity int) int
+		PendingEditCount func(childComplexity int) int
+		Performers       func(childComplexity int) int
+		ProductionDate   func(childComplexity int) int
+		ReleaseDate      func(childComplexity int) int
+		Studio           func(childComplexity int) int
+		Tags             func(childComplexity int) int
+		Title            func(childComplexity int) int
+		Updated          func(childComplexity int) int
+		Urls             func(childComplexity int) int
 	}
 
 	SceneDraft struct {
@@ -1506,6 +1508,7 @@ type QueryResolver interface {
 	QueryUnorganizedImages(ctx context.Context, input UnorganizedImagesQueryInput) (*UnorganizedImagesQuery, error)
 	CountIncompleteEntities(ctx context.Context, entityType EntityType, below int) (int, error)
 	InstanceDirectory(ctx context.Context, filters *InstanceDirectoryFilterInput) (*InstanceDirectory, error)
+	PendingEditCountForScene(ctx context.Context, sceneID uuid.UUID) (int, error)
 	EloMatchup(ctx context.Context, entityType EloEntityType) (*EloMatchup, error)
 	EloRating(ctx context.Context, entityType EloEntityType, id uuid.UUID) (*EloRating, error)
 	EloLeaderboard(ctx context.Context, entityType EloEntityType, limit *int) (*EloLeaderboard, error)
@@ -1571,6 +1574,7 @@ type SceneResolver interface {
 	Fingerprints(ctx context.Context, obj *Scene, isSubmitted *bool) ([]Fingerprint, error)
 
 	Edits(ctx context.Context, obj *Scene) ([]Edit, error)
+	PendingEditCount(ctx context.Context, obj *Scene) (*int, error)
 	Created(ctx context.Context, obj *Scene) (*time.Time, error)
 	Updated(ctx context.Context, obj *Scene) (*time.Time, error)
 	Completion(ctx context.Context, obj *Scene) (*Completion, error)
@@ -5367,6 +5371,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.OpenThemeProposals(childComplexity), true
+	case "Query.pendingEditCountForScene":
+		if e.ComplexityRoot.Query.PendingEditCountForScene == nil {
+			break
+		}
+
+		args, err := ec.field_Query_pendingEditCountForScene_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.PendingEditCountForScene(childComplexity, args["scene_id"].(uuid.UUID)), true
 	case "Query.performerChangelog":
 		if e.ComplexityRoot.Query.PerformerChangelog == nil {
 			break
@@ -6111,6 +6126,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Scene.Images(childComplexity), true
+	case "Scene.pending_edit_count":
+		if e.ComplexityRoot.Scene.PendingEditCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Scene.PendingEditCount(childComplexity), true
 	case "Scene.performers":
 		if e.ComplexityRoot.Scene.Performers == nil {
 			break
@@ -8394,6 +8415,24 @@ input AmendItemRemoval {
     """Indices to remove from the array"""
     indices: [Int!]!
 }
+extend type Query {
+  """
+  How many of the calling user's PENDING edits already target a scene.
+
+  The form's half of the "N pending edits" banner (SPEC §7.26 phase B), and deliberately a SEPARATE
+  query from ` + "`" + `Scene.pending_edit_count` + "`" + ` rather than another field. They answer different questions:
+  the field is the size of the queue on this entity, and this is how much of it is the author's own
+  work. An author with two of their own pending edits on a scene that has eight from everyone else
+  needs to see both, and a client that derived one from the other would be wrong in a way that is
+  hard to notice.
+
+  Requires ` + "`" + `READ` + "`" + ` rather than ` + "`" + `WRITE` + "`" + ` because the count reveals the caller's OWN edits and nothing
+  else: it says nothing about anyone else's work, so a reader who can already see the scene can
+  infer a lower bound. Authorising on ` + "`" + `WRITE` + "`" + ` would hide a helpful hint from exactly the readers
+  least likely to make the mistake it prevents.
+  """
+  pendingEditCountForScene(scene_id: ID!): Int! @hasRole(role: READ)
+}
 `, BuiltIn: false},
 	{Name: "../../graphql/schema/types/elo.graphql", Input: `# Elo ranking (SPEC §9).
 #
@@ -10442,6 +10481,15 @@ type Scene {
   code: String
   deleted: Boolean!
   edits: [Edit!]!
+    """
+    How many PENDING edits target this scene -- the "N pending edits" banner (SPEC §7.26 phase B).
+
+    Computed server-side because the number is the point: a client would otherwise have to page
+    all of ` + "`" + `edits` + "`" + ` and reimplement which statuses count, and two clients would disagree.
+
+    ` + "`" + `null` + "`" + ` means the count is not available to you, NOT that there are none.
+    """
+    pending_edit_count: Int
   created: Time!
   updated: Time!
 }
@@ -13062,6 +13110,8 @@ func (ec *executionContext) childFields_Scene(ctx context.Context, field graphql
 		return ec.fieldContext_Scene_deleted(ctx, field)
 	case "edits":
 		return ec.fieldContext_Scene_edits(ctx, field)
+	case "pending_edit_count":
+		return ec.fieldContext_Scene_pending_edit_count(ctx, field)
 	case "created":
 		return ec.fieldContext_Scene_created(ctx, field)
 	case "updated":
@@ -15493,6 +15543,20 @@ func (ec *executionContext) field_Query_listOpenIdentificationQueries_args(ctx c
 		return nil, err
 	}
 	args["limit"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_pendingEditCountForScene_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "scene_id",
+		func(ctx context.Context, v any) (uuid.UUID, error) {
+			return ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["scene_id"] = arg0
 	return args, nil
 }
 
@@ -34018,6 +34082,68 @@ func (ec *executionContext) fieldContext_Query_instanceDirectory(ctx context.Con
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_pendingEditCountForScene(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_pendingEditCountForScene(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().PendingEditCountForScene(ctx, fc.Args["scene_id"].(uuid.UUID))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal int
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal int
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_pendingEditCountForScene(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_pendingEditCountForScene_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_eloMatchup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -37107,6 +37233,29 @@ func (ec *executionContext) fieldContext_Scene_edits(_ context.Context, field gr
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Scene_pending_edit_count(ctx context.Context, field graphql.CollectedField, obj *Scene) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Scene_pending_edit_count(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Scene().PendingEditCount(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Scene_pending_edit_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Scene", field, true, true, errors.New("field of type Int does not have child fields"))
 }
 
 func (ec *executionContext) _Scene_created(ctx context.Context, field graphql.CollectedField, obj *Scene) (ret graphql.Marshaler) {
@@ -58806,6 +58955,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "pendingEditCountForScene":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_pendingEditCountForScene(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "eloMatchup":
 			field := field
 
@@ -61068,6 +61239,44 @@ func (ec *executionContext) _Scene(ctx context.Context, sel ast.SelectionSet, ob
 				}()
 				res = ec._Scene_edits(ctx, field, obj)
 				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "pending_edit_count":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Scene_pending_edit_count(ctx, field, obj)
+				if res == graphql.RequiredNull {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
 				return res

@@ -21,6 +21,109 @@ func (q *Queries) CancelUserEdits(ctx context.Context, userID uuid.NullUUID) err
 	return err
 }
 
+const countPendingEditsByUserAndTarget = `-- name: CountPendingEditsByUserAndTarget :one
+SELECT count(*)::INT
+FROM edits e
+JOIN scene_edits se ON se.edit_id = e.id
+WHERE se.scene_id = $1
+  AND e.user_id = $2
+  AND e.status = 'PENDING'
+`
+
+type CountPendingEditsByUserAndTargetParams struct {
+	SceneID uuid.UUID     `db:"scene_id" json:"scene_id"`
+	UserID  uuid.NullUUID `db:"user_id" json:"user_id"`
+}
+
+// The banner INSIDE THE FORM, which is a different question from the entity page's.
+//
+// "This author already has N pending edits on this scene" is about the work that would be
+// ADDITIONAL, whereas the entity page's count is about the queue. They are deliberately separate
+// numbers rather than one field with two meanings: an author with two of their own pending edits on
+// a scene that has eight pending from everyone else needs to see both, and a client that tried to
+// derive one from the other would be wrong in a way that is hard to notice.
+//
+// `user_id` is nullable in the schema, and `= NULL` is never true, so an edit with no author is
+// excluded from the author's own count. That is correct: the form is asking what THIS user has
+// outstanding, and an edit with no author is not theirs.
+func (q *Queries) CountPendingEditsByUserAndTarget(ctx context.Context, arg CountPendingEditsByUserAndTargetParams) (int, error) {
+	row := q.db.QueryRow(ctx, countPendingEditsByUserAndTarget, arg.SceneID, arg.UserID)
+	var column_1 int
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countPendingPerformerEdits = `-- name: CountPendingPerformerEdits :one
+SELECT count(*)::INT
+FROM edits e
+JOIN performer_edits pe ON pe.edit_id = e.id
+WHERE pe.performer_id = $1
+  AND e.status = 'PENDING'
+`
+
+// The banner for a PERFORMER. See CountPendingSceneEdits for the reasoning; it is identical and
+// deliberately not generalised, because a single query over all four target types would have to
+// LEFT JOIN four tables and could count one edit against several entities.
+func (q *Queries) CountPendingPerformerEdits(ctx context.Context, performerID uuid.UUID) (int, error) {
+	row := q.db.QueryRow(ctx, countPendingPerformerEdits, performerID)
+	var column_1 int
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countPendingSceneEdits = `-- name: CountPendingSceneEdits :one
+SELECT count(*)::INT
+FROM edits e
+JOIN scene_edits se ON se.edit_id = e.id
+WHERE se.scene_id = $1
+  AND e.status = 'PENDING'
+`
+
+// The "N pending edits" banner for a SCENE (SPEC §7.26 phase B, #2). Read-only; no migration,
+// because the target is already a join table and `scene_edits_scene_idx` is already indexed.
+//
+// `status = 'PENDING'` and not `status <> 'REJECTED'`: a pending edit is one state, and an
+// open-ended filter will start counting CANCELED edits the day anyone cancels one. A banner that
+// over-counts teaches people to ignore it, which is worse than no banner.
+func (q *Queries) CountPendingSceneEdits(ctx context.Context, sceneID uuid.UUID) (int, error) {
+	row := q.db.QueryRow(ctx, countPendingSceneEdits, sceneID)
+	var column_1 int
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countPendingStudioEdits = `-- name: CountPendingStudioEdits :one
+SELECT count(*)::INT
+FROM edits e
+JOIN studio_edits ste ON ste.edit_id = e.id
+WHERE ste.studio_id = $1
+  AND e.status = 'PENDING'
+`
+
+// The banner for a STUDIO. See CountPendingSceneEdits.
+func (q *Queries) CountPendingStudioEdits(ctx context.Context, studioID uuid.UUID) (int, error) {
+	row := q.db.QueryRow(ctx, countPendingStudioEdits, studioID)
+	var column_1 int
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countPendingTagEdits = `-- name: CountPendingTagEdits :one
+SELECT count(*)::INT
+FROM edits e
+JOIN tag_edits te ON te.edit_id = e.id
+WHERE te.tag_id = $1
+  AND e.status = 'PENDING'
+`
+
+// The banner for a TAG. See CountPendingSceneEdits.
+func (q *Queries) CountPendingTagEdits(ctx context.Context, tagID uuid.UUID) (int, error) {
+	row := q.db.QueryRow(ctx, countPendingTagEdits, tagID)
+	var column_1 int
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createEdit = `-- name: CreateEdit :one
 
 INSERT INTO edits (
