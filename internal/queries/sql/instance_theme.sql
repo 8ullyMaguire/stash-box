@@ -88,8 +88,14 @@ WHERE applied
 -- ON CONFLICT DO UPDATE rather than insert-then-find-the-duplicate, because user_id is the
 -- primary key specifically so a renewal is one statement. A read-then-write would race two
 -- concurrent grants into two seats for one person.
+--
+-- granted_by uses sqlc.narg and a ::UUID cast, not sqlc.arg: it is NULL when the grant is
+-- seeded rather than made by an admin. The first version wrote sqlc.granted_by, which is not
+-- valid sqlc syntax and did not error -- sqlc generated the params struct WITHOUT the column
+-- and the granter would have been dropped from every row, silently. A dropped audit field
+-- beats a compile error, so the comment is here to stop anyone "simplifying" narg back.
 INSERT INTO instance_theme_delegation (user_id, term_ends_at, granted_by)
-VALUES (sqlc.arg(user_id), sqlc.arg(term_ends_at), sqlc.granted_by)
+VALUES (sqlc.arg(user_id), sqlc.arg(term_ends_at), sqlc.narg('granted_by')::UUID)
 ON CONFLICT (user_id) DO UPDATE
     SET term_ends_at = EXCLUDED.term_ends_at,
         granted_by = EXCLUDED.granted_by,

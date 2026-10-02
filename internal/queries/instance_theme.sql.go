@@ -570,7 +570,7 @@ func (q *Queries) SetUserGravityPreference(ctx context.Context, arg SetUserGravi
 
 const upsertThemeDelegation = `-- name: UpsertThemeDelegation :one
 INSERT INTO instance_theme_delegation (user_id, term_ends_at, granted_by)
-VALUES ($1, $2, sqlc.granted_by)
+VALUES ($1, $2, $3::UUID)
 ON CONFLICT (user_id) DO UPDATE
     SET term_ends_at = EXCLUDED.term_ends_at,
         granted_by = EXCLUDED.granted_by,
@@ -581,6 +581,7 @@ RETURNING user_id, granted_at, term_ends_at, granted_by
 type UpsertThemeDelegationParams struct {
 	UserID     uuid.UUID          `db:"user_id" json:"user_id"`
 	TermEndsAt pgtype.Timestamptz `db:"term_ends_at" json:"term_ends_at"`
+	GrantedBy  uuid.NullUUID      `db:"granted_by" json:"granted_by"`
 }
 
 // Grant or renew a delegation (guard 4).
@@ -588,8 +589,14 @@ type UpsertThemeDelegationParams struct {
 // ON CONFLICT DO UPDATE rather than insert-then-find-the-duplicate, because user_id is the
 // primary key specifically so a renewal is one statement. A read-then-write would race two
 // concurrent grants into two seats for one person.
+//
+// granted_by uses sqlc.narg and a ::UUID cast, not sqlc.arg: it is NULL when the grant is
+// seeded rather than made by an admin. The first version wrote sqlc.granted_by, which is not
+// valid sqlc syntax and did not error -- sqlc generated the params struct WITHOUT the column
+// and the granter would have been dropped from every row, silently. A dropped audit field
+// beats a compile error, so the comment is here to stop anyone "simplifying" narg back.
 func (q *Queries) UpsertThemeDelegation(ctx context.Context, arg UpsertThemeDelegationParams) (InstanceThemeDelegation, error) {
-	row := q.db.QueryRow(ctx, upsertThemeDelegation, arg.UserID, arg.TermEndsAt)
+	row := q.db.QueryRow(ctx, upsertThemeDelegation, arg.UserID, arg.TermEndsAt, arg.GrantedBy)
 	var i InstanceThemeDelegation
 	err := row.Scan(
 		&i.UserID,

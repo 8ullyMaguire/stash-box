@@ -2134,6 +2134,12 @@ type Querier interface {
 	// ON CONFLICT DO UPDATE rather than insert-then-find-the-duplicate, because user_id is the
 	// primary key specifically so a renewal is one statement. A read-then-write would race two
 	// concurrent grants into two seats for one person.
+	//
+	// granted_by uses sqlc.narg and a ::UUID cast, not sqlc.arg: it is NULL when the grant is
+	// seeded rather than made by an admin. The first version wrote sqlc.granted_by, which is not
+	// valid sqlc syntax and did not error -- sqlc generated the params struct WITHOUT the column
+	// and the granter would have been dropped from every row, silently. A dropped audit field
+	// beats a compile error, so the comment is here to stop anyone "simplifying" narg back.
 	UpsertThemeDelegation(ctx context.Context, arg UpsertThemeDelegationParams) (InstanceThemeDelegation, error)
 	// The scene-tied counterpart. A separate query rather than a UNION because
 	// Postgres cannot infer a partial index's predicate: ON CONFLICT needs the exact
