@@ -136,6 +136,15 @@ SELECT
     i.name,
     i.fingerprint,
     i.capability_profile,
+    -- The instance's PUBLISHED KEYS, selected so a reader can verify the profile's
+    -- signature without a second round trip. The whole array, not just the newest key:
+    -- 7.17.2 requires rotation to be representable, so a signature made before a rotation
+    -- verifies against the key that signed it.
+    i.federation_keys,
+    -- Provenance is part of the SIGNED claim, not decoration: 7.25.8 calls a profile
+    -- "sparse vectors with provenance", so a verifier that cannot read it cannot
+    -- reassemble the signed bytes and would report UNKNOWN for every profile.
+    p.provenance,
     p.sample_size,
     p.computed_at,
     p.published_at,

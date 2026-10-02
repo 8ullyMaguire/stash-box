@@ -43,6 +43,24 @@ type InstanceCapability {
   value: String!
 }
 
+  """
+  Whether a published taste profile's signature checks out.
+  
+  Three values rather than a bool, because the honest answer is often "I cannot tell"
+  and collapsing that into false accuses an instance of forgery it may not have committed.
+  """
+
+enum SignatureStatus {
+  "The signature validates against a key this instance publishes."
+  verified
+
+  "A signature exists and no published key validates it: the claims are not backed by the key."
+  refuted
+
+  "There is no signature, or no published key to check one against. Nothing was established."
+  unknown
+}
+
 "An instance in the directory, as the finder browses it."
 type InstanceDirectoryEntry {
   "The instance's stable identifier."
@@ -105,6 +123,28 @@ type InstanceDirectoryEntry {
   bolted onto a UI.
   """
   fit: InstanceFit
+
+  """
+  Whether this instance's published profile is SIGNED AND VERIFIED.
+  
+  The three states are the point. `verified` means the signature validates against a key this
+  instance publishes. `refuted` means a signature exists and NO published key validates it.
+  `unknown` means there is no signature, or no published key to check one against.
+  
+  `unknown` is neither of the others: an instance that published before it published a key has
+  not been caught forging anything, so `refuted` would accuse it -- and `verified` would
+  launder a claim nobody checked, which is the exact failure SPEC 7.25.7 exists to prevent.
+  """
+  signatureStatus: SignatureStatus!
+
+  """
+  The profile's signature, as published, so a client can verify it against the instance's
+  own keys independently -- including against a key this build could not parse.
+  
+  Carried even when `signatureStatus` is `refuted` or `unknown`, because a client that
+  disagrees with the verdict needs the material to say why.
+  """
+  signature: String
 
   """
   What does NOT fit about this instance, likewise computed locally.

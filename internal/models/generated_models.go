@@ -987,6 +987,22 @@ type InstanceDirectoryEntry struct {
 	// own arithmetic and so the explanation is a first-class part of the result rather than something
 	// bolted onto a UI.
 	Fit *InstanceFit `json:"fit,omitempty"`
+	// Whether this instance's published profile is SIGNED AND VERIFIED.
+	//
+	// The three states are the point. `verified` means the signature validates against a key this
+	// instance publishes. `refuted` means a signature exists and NO published key validates it.
+	// `unknown` means there is no signature, or no published key to check one against.
+	//
+	// `unknown` is neither of the others: an instance that published before it published a key has
+	// not been caught forging anything, so `refuted` would accuse it -- and `verified` would
+	// launder a claim nobody checked, which is the exact failure SPEC 7.25.7 exists to prevent.
+	SignatureStatus SignatureStatus `json:"signatureStatus"`
+	// The profile's signature, as published, so a client can verify it against the instance's
+	// own keys independently -- including against a key this build could not parse.
+	//
+	// Carried even when `signatureStatus` is `refuted` or `unknown`, because a client that
+	// disagrees with the verdict needs the material to say why.
+	Signature *string `json:"signature,omitempty"`
 	// What does NOT fit about this instance, likewise computed locally.
 	//
 	// Present, and non-null, whenever `fit` is: §7.25.7 asks for an explicit "what doesn't fit" list
@@ -4065,6 +4081,70 @@ func (e *SceneSortEnum) UnmarshalJSON(b []byte) error {
 }
 
 func (e SceneSortEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Whether a published taste profile's signature checks out.
+//
+// Three values rather than a bool, because the honest answer is often "I cannot tell"
+// and collapsing that into false accuses an instance of forgery it may not have committed.
+type SignatureStatus string
+
+const (
+	// The signature validates against a key this instance publishes.
+	SignatureStatusVerified SignatureStatus = "verified"
+	// A signature exists and no published key validates it: the claims are not backed by the key.
+	SignatureStatusRefuted SignatureStatus = "refuted"
+	// There is no signature, or no published key to check one against. Nothing was established.
+	SignatureStatusUnknown SignatureStatus = "unknown"
+)
+
+var AllSignatureStatus = []SignatureStatus{
+	SignatureStatusVerified,
+	SignatureStatusRefuted,
+	SignatureStatusUnknown,
+}
+
+func (e SignatureStatus) IsValid() bool {
+	switch e {
+	case SignatureStatusVerified, SignatureStatusRefuted, SignatureStatusUnknown:
+		return true
+	}
+	return false
+}
+
+func (e SignatureStatus) String() string {
+	return string(e)
+}
+
+func (e *SignatureStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SignatureStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SignatureStatus", str)
+	}
+	return nil
+}
+
+func (e SignatureStatus) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SignatureStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SignatureStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

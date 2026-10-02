@@ -428,15 +428,17 @@ type ComplexityRoot struct {
 	}
 
 	InstanceDirectoryEntry struct {
-		DoesntFit      func(childComplexity int) int
-		Fingerprint    func(childComplexity int) int
-		Fit            func(childComplexity int) int
-		HasProfile     func(childComplexity int) int
-		ID             func(childComplexity int) int
-		Metadata       func(childComplexity int) int
-		Name           func(childComplexity int) int
-		ProfileAgeDays func(childComplexity int) int
-		SampleSize     func(childComplexity int) int
+		DoesntFit       func(childComplexity int) int
+		Fingerprint     func(childComplexity int) int
+		Fit             func(childComplexity int) int
+		HasProfile      func(childComplexity int) int
+		ID              func(childComplexity int) int
+		Metadata        func(childComplexity int) int
+		Name            func(childComplexity int) int
+		ProfileAgeDays  func(childComplexity int) int
+		SampleSize      func(childComplexity int) int
+		Signature       func(childComplexity int) int
+		SignatureStatus func(childComplexity int) int
 	}
 
 	InstanceFit struct {
@@ -2980,6 +2982,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.InstanceDirectoryEntry.SampleSize(childComplexity), true
+	case "InstanceDirectoryEntry.signature":
+		if e.ComplexityRoot.InstanceDirectoryEntry.Signature == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.Signature(childComplexity), true
+	case "InstanceDirectoryEntry.signatureStatus":
+		if e.ComplexityRoot.InstanceDirectoryEntry.SignatureStatus == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.SignatureStatus(childComplexity), true
 
 	case "InstanceFit.conflicts":
 		if e.ComplexityRoot.InstanceFit.Conflicts == nil {
@@ -7587,6 +7601,24 @@ type InstanceCapability {
   value: String!
 }
 
+  """
+  Whether a published taste profile's signature checks out.
+  
+  Three values rather than a bool, because the honest answer is often "I cannot tell"
+  and collapsing that into false accuses an instance of forgery it may not have committed.
+  """
+
+enum SignatureStatus {
+  "The signature validates against a key this instance publishes."
+  verified
+
+  "A signature exists and no published key validates it: the claims are not backed by the key."
+  refuted
+
+  "There is no signature, or no published key to check one against. Nothing was established."
+  unknown
+}
+
 "An instance in the directory, as the finder browses it."
 type InstanceDirectoryEntry {
   "The instance's stable identifier."
@@ -7649,6 +7681,28 @@ type InstanceDirectoryEntry {
   bolted onto a UI.
   """
   fit: InstanceFit
+
+  """
+  Whether this instance's published profile is SIGNED AND VERIFIED.
+  
+  The three states are the point. ` + "`" + `verified` + "`" + ` means the signature validates against a key this
+  instance publishes. ` + "`" + `refuted` + "`" + ` means a signature exists and NO published key validates it.
+  ` + "`" + `unknown` + "`" + ` means there is no signature, or no published key to check one against.
+  
+  ` + "`" + `unknown` + "`" + ` is neither of the others: an instance that published before it published a key has
+  not been caught forging anything, so ` + "`" + `refuted` + "`" + ` would accuse it -- and ` + "`" + `verified` + "`" + ` would
+  launder a claim nobody checked, which is the exact failure SPEC 7.25.7 exists to prevent.
+  """
+  signatureStatus: SignatureStatus!
+
+  """
+  The profile's signature, as published, so a client can verify it against the instance's
+  own keys independently -- including against a key this build could not parse.
+  
+  Carried even when ` + "`" + `signatureStatus` + "`" + ` is ` + "`" + `refuted` + "`" + ` or ` + "`" + `unknown` + "`" + `, because a client that
+  disagrees with the verdict needs the material to say why.
+  """
+  signature: String
 
   """
   What does NOT fit about this instance, likewise computed locally.
@@ -12140,6 +12194,10 @@ func (ec *executionContext) childFields_InstanceDirectoryEntry(ctx context.Conte
 		return ec.fieldContext_InstanceDirectoryEntry_metadata(ctx, field)
 	case "fit":
 		return ec.fieldContext_InstanceDirectoryEntry_fit(ctx, field)
+	case "signatureStatus":
+		return ec.fieldContext_InstanceDirectoryEntry_signatureStatus(ctx, field)
+	case "signature":
+		return ec.fieldContext_InstanceDirectoryEntry_signature(ctx, field)
 	case "doesntFit":
 		return ec.fieldContext_InstanceDirectoryEntry_doesntFit(ctx, field)
 	}
@@ -21076,6 +21134,52 @@ func (ec *executionContext) fieldContext_InstanceDirectoryEntry_fit(_ context.Co
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_signatureStatus(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_signatureStatus(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SignatureStatus, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v SignatureStatus) graphql.Marshaler {
+			return ec.marshalNSignatureStatus2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSignatureStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_signatureStatus(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type SignatureStatus does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_signature(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_signature(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Signature, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_signature(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _InstanceDirectoryEntry_doesntFit(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
@@ -53109,6 +53213,16 @@ func (ec *executionContext) _InstanceDirectoryEntry(ctx context.Context, sel ast
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
+		case "signatureStatus":
+			out.Values[i] = ec._InstanceDirectoryEntry_signatureStatus(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "signature":
+			out.Values[i] = ec._InstanceDirectoryEntry_signature(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "doesntFit":
 			out.Values[i] = ec._InstanceDirectoryEntry_doesntFit(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -66063,6 +66177,16 @@ func (ec *executionContext) marshalNSceneSortEnum2githubᚗcomᚋstashappᚋstas
 func (ec *executionContext) unmarshalNSceneUpdateInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSceneUpdateInput(ctx context.Context, v any) (SceneUpdateInput, error) {
 	res, err := ec.unmarshalInputSceneUpdateInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNSignatureStatus2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSignatureStatus(ctx context.Context, v any) (SignatureStatus, error) {
+	var res SignatureStatus
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNSignatureStatus2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSignatureStatus(ctx context.Context, sel ast.SelectionSet, v SignatureStatus) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) marshalNSite2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSite(ctx context.Context, sel ast.SelectionSet, v Site) graphql.Marshaler {

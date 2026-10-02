@@ -41,6 +41,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/security/signing"
 )
 
 var (
@@ -266,6 +267,21 @@ type Entry struct {
 	// SampleSize is nil when there is no published profile, so the client can distinguish
 	// "no profile" from "a profile with no votes".
 	SampleSize *int
+	// Signature is the profile's signature, as published. Carried so a client can verify it
+	// against the instance's OWN published keys if it wants to; this service verifies it too, and
+	// the verdict is in SignatureVerified.
+	Signature *string
+	// SignatureVerified is TRUE, FALSE, or nil:
+	//
+	//   true  - the signature validates against a key this instance publishes
+	//   false - it does not, so the profile's claims are not backed by its key
+	//   nil   - there is no signature, or no published key to check it against, so it is UNKNOWN
+	//
+	// Three states, not two, because the honest answer here is often "I cannot tell": an instance
+	// that published before it published a key, or one whose key this build cannot parse, has not
+	// been caught forging anything. Collapsing that into false would accuse it, and collapsing it
+	// into true would launder an unchecked claim.
+	SignatureVerified *bool
 	// ProfileAgeDays is nil when there is no profile. §7.25.7 requires uncertainty stated rather
 	// than hidden, and a profile's age is the honest bound on how much it can be trusted: votes
 	// keep arriving, so a stale profile describes a past population.
@@ -388,6 +404,21 @@ func rowToEntry(row queries.ListDirectoryInstancesRow) Entry {
 		v := *row.SampleSize
 		e.SampleSize = &v
 	}
+	// The signature verdict, computed HERE rather than at publish time.
+	//
+	// At publish time the instance signs with its own private key, so verifying then would check a
+	// signature against the key of the party that just produced it -- which proves nothing. This is
+	// where the claim reaches a stranger, and it is the only place a verdict changes what a reader
+	// can conclude.
+	//
+	// Carried on the Entry so the GraphQL surface can expose it, rather than swallowed here: a
+	// reader that cannot see the verdict has no way to act on it, and §7.25.7's "signed and
+	// computed, not self-described" is only a guarantee if the check is visible.
+	if e.HasProfile {
+		e.Signature = row.Signature
+		e.SignatureVerified = verifyRowSignature(row)
+	}
+
 	if row.PublishedAt.Valid && row.ComputedAt.Valid {
 		days := int(row.PublishedAt.Time.Sub(row.ComputedAt.Time).Hours() / 24)
 		// Negative when computed_at is after published_at, which the schema permits and a clock
@@ -595,3 +626,89 @@ func decodeObject(raw []byte) map[string]any {
 var pgxNoRows = pgx.ErrNoRows
 
 // the database's, deliberately.
+
+// verifyRowSignature checks a row's signature against the keys that row's instance publishes.
+//
+// Three outcomes, mapped to the tri-state Entry.SignatureVerified:
+//
+//	verified   -> the signature validates against one of the instance's published keys
+//	notVerified -> a signature exists and NO published key validates it
+//	unknown    -> no signature, or no usable key, so nothing was checked
+//
+// "unknown" is not a softer "verified". An instance that published before it published a key has
+// not been caught forging anything, and reporting false would accuse it -- while reporting true
+// would launder a claim nobody checked. A client can render that distinction; it cannot invent it.
+func verifyRowSignature(row queries.ListDirectoryInstancesRow) *bool {
+	keys, ok := parseFederationKeys(row.FederationKeys)
+	if !ok || len(keys) == 0 {
+		return nil
+	}
+	if row.Signature == nil || *row.Signature == "" {
+		return nil
+	}
+
+	claim := signing.Profile{
+		Vector:     decodeWeights(row.Vector),
+		Provenance: decodeCounts(row.Provenance),
+	}
+	// A nil SampleSize or an invalid ComputedAt would make the claim differ from what was signed,
+	// so those rows are UNKNOWN rather than falsely "not verified": the row cannot be reassembled
+	// into the bytes that were signed, which is a gap in the reader, not evidence of forgery.
+	if row.SampleSize == nil || !row.ComputedAt.Valid {
+		return nil
+	}
+	claim.SampleSize = *row.SampleSize
+	claim.ComputedAt = row.ComputedAt.Time
+
+	if err := signing.Verify(*row.Signature, claim, keys); err != nil {
+		// ErrMalformedKey lands here too, and it is deliberately reported as UNKNOWN rather than
+		// not-verified: the verifier could not read its own key material, which is an operator
+		// problem on THIS instance and says nothing about the profile being examined.
+		if errors.Is(err, signing.ErrMalformedKey) {
+			return nil
+		}
+		f := false
+		return &f
+	}
+
+	t := true
+	return &t
+}
+
+// parseFederationKeys reads the published key array.
+//
+// The shape is open -- federation_keys is JSONB holding whatever the instance published -- so a
+// document that does not parse, or an entry that is not an object, yields no keys rather than an
+// error. One instance's malformed key list must not fail the whole directory listing, and it
+// cannot be allowed to look like a verified profile either, which is why this returns ok=false and
+// the caller maps that to UNKNOWN.
+func parseFederationKeys(raw []byte) ([]signing.Key, bool) {
+	if len(raw) == 0 {
+		return nil, false
+	}
+
+	var docs []struct {
+		// Both spellings are accepted because the column predates this consumer and other
+		// writers may have used either. Refusing one would make a correctly published key
+		// unreadable, which reads as "unsigned" rather than as a spelling mistake.
+		Key   string `json:"key"`
+		Value string `json:"value"`
+		Label string `json:"label"`
+	}
+	if err := json.Unmarshal(raw, &docs); err != nil {
+		return nil, false
+	}
+
+	out := make([]signing.Key, 0, len(docs))
+	for _, doc := range docs {
+		v := doc.Value
+		if v == "" {
+			v = doc.Key
+		}
+		if v == "" {
+			continue
+		}
+		out = append(out, signing.Key{Value: v, Label: doc.Label})
+	}
+	return out, true
+}

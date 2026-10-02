@@ -78,14 +78,16 @@ func (r *queryResolver) InstanceDirectory(ctx context.Context, filters *models.I
 		// a fit it does not know, and a nil fit is the honest representation of "not computed
 		// here" rather than a fabricated score.
 		entry := models.InstanceDirectoryEntry{
-			ID:             e.ID,
-			Name:           e.Name,
-			Fingerprint:    e.Fingerprint,
-			HasProfile:     e.HasProfile,
-			Metadata:       capabilitiesFromMetadata(e.Metadata),
-			DoesntFit:      []models.InstanceFitReason{},
-			SampleSize:     nil,
-			ProfileAgeDays: nil,
+			ID:              e.ID,
+			Name:            e.Name,
+			Fingerprint:     e.Fingerprint,
+			HasProfile:      e.HasProfile,
+			Signature:       e.Signature,
+			SignatureStatus: signatureStatus(e.SignatureVerified),
+			Metadata:        capabilitiesFromMetadata(e.Metadata),
+			DoesntFit:       []models.InstanceFitReason{},
+			SampleSize:      nil,
+			ProfileAgeDays:  nil,
 		}
 
 		// NOT gated on HasProfile here, deliberately.
@@ -251,5 +253,23 @@ func capabilityValue(v any) string {
 		return strconv.FormatFloat(t, 'f', -1, 64)
 	default:
 		return fmt.Sprint(t)
+	}
+}
+
+// signatureStatus maps the service's tri-state verdict onto the schema's enum.
+//
+// nil becomes `unknown`, never `refuted`. The service uses nil for three distinct situations --
+// no signature, no published key, or a row this build cannot reassemble -- and all three mean
+// NOTHING WAS ESTABLISHED. Reporting them as `refuted` would tell a user an instance forged a
+// profile when the truth is that nobody checked, which is the accusation the signing
+// requirement exists to make evidence for.
+func signatureStatus(verified *bool) models.SignatureStatus {
+	switch {
+	case verified == nil:
+		return models.SignatureStatusUnknown
+	case *verified:
+		return models.SignatureStatusVerified
+	default:
+		return models.SignatureStatusRefuted
 	}
 }

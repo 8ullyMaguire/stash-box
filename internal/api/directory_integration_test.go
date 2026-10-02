@@ -12,15 +12,14 @@ package api_test
 
 import (
 	"context"
-	"math"
-	"testing"
-
 	"github.com/gofrs/uuid"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
 	"github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"math"
+	"testing"
+	"time"
 )
 
 // seedDirectoryInstance inserts an instance, optionally with a published profile.
@@ -273,4 +272,65 @@ func TestTheDirectoryPageIsStableAcrossIdenticalCalls(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, names(first), names(second))
+}
+
+// The signature verdict reaches the client, with its THREE states intact.
+//
+// Collapsing them is the failure this guards: an instance that published before it had a key has
+// not forged anything, so reporting `refuted` would accuse it -- and reporting `verified` would
+// launder a claim nobody checked, which is what SPEC 7.25.7 exists to prevent.
+func TestTheSignatureStatusIsCarriedThroughToTheClient(t *testing.T) {
+	// An instance with a published profile but NO published key: nothing was established.
+	noKey := uuid.Must(uuid.NewV7())
+	_, err := testutil.DB().Exec(context.Background(),
+		`INSERT INTO instances (id, fingerprint, name, capability_profile, public_key,
+		                       private_key_encrypted, federation_keys)
+		 VALUES ($1, $2, 'Sig-NoKey', '{}'::jsonb, $3, $4, '[]'::jsonb)`,
+		noKey, "fp-"+noKey.String(), "pk-"+noKey.String(), "sk-"+noKey.String())
+	require.NoError(t, err)
+
+	computedAt := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	_, err = testutil.DB().Exec(context.Background(),
+		`INSERT INTO instance_taste_profile
+		   (instance_id, vector, provenance, sample_size, computed_at, published_at, signature)
+		 VALUES ($1, '{"tag:hdr":0.5}'::jsonb, '{"tag:hdr":1}'::jsonb, 50, $2, $2, 'c2ln')`,
+		noKey, computedAt)
+	require.NoError(t, err)
+
+	got, err := asRead(t).resolver.Query().InstanceDirectory(context.Background(), nil)
+	require.NoError(t, err)
+
+	var entry *models.InstanceDirectoryEntry
+	for i := range got.Entries {
+		if got.Entries[i].Name == "Sig-NoKey" {
+			entry = &got.Entries[i]
+		}
+	}
+	require.NotNil(t, entry, "the seeded instance must be listed")
+
+	assert.True(t, entry.HasProfile)
+	assert.Equal(t, models.SignatureStatusUnknown, entry.SignatureStatus,
+		"a profile with no published key was not checked, and `unknown` is the honest verdict; "+
+			"`refuted` would accuse an instance of forgery nobody proved")
+	assert.NotNil(t, entry.Signature,
+		"the signature is carried even when unverified, so a client can check it itself")
+}
+
+// An instance with NO profile at all still reports `unknown` rather than a status that implies a
+// signature was checked.
+func TestAnInstanceWithNoProfileReportsUnknownStatus(t *testing.T) {
+	seedDirectoryInstance(t, "Sig-NoProfile", nil, false)
+
+	got, err := asRead(t).resolver.Query().InstanceDirectory(context.Background(), nil)
+	require.NoError(t, err)
+
+	for _, e := range got.Entries {
+		if e.Name != "Sig-NoProfile" {
+			continue
+		}
+		assert.Equal(t, models.SignatureStatusUnknown, e.SignatureStatus)
+		assert.Nil(t, e.Signature)
+		return
+	}
+	t.Fatal("the seeded instance was not listed")
 }
