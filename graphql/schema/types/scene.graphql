@@ -115,16 +115,84 @@ type Scene {
   title: String
   details: String
   date: String @deprecated(reason: "Please use `release_date` instead")
+  """
+    Release date. Accepts a PARTIAL date, and the precision is meaningful rather than sloppy:
+    `2024`, `2024-06` and `2024-06-01` are all valid and say progressively more.
+
+    Examples: `2024` (year only, month genuinely unknown), `2024-06`, `2024-06-01`.
+
+    Give the most precise value you actually know, because precision is what the duplicate check
+    compares on: a proposed `2024-06` matches a stored `2024-06-01`, and `2024-07` does not. A
+    guessed month is not a rounding error, it is a claim about a different month.
+
+    Replaces the deprecated `date`.
+    """
   release_date: String
+  """
+    Production date, when the site states it separately from the release date. Usually null.
+
+    Example: `2023-11`.
+
+    Same partial-date form as `release_date`. Leave blank when a site shows one date and does not
+    distinguish the two -- an empty field is honest where a copy of the release date is not.
+    """
   production_date: String
+  """
+    Every address this scene is published at, with the site each belongs to.
+
+    One canonical page per site. Tracking parameters are stripped before storage, so a link shared
+    with `?utm_source=...` still matches the page it came from -- a form does not need to normalise
+    anything itself.
+    """
   urls: [URL!]!
   studio: Studio
   tags: [Tag!]!
   images: [Image!]!
+  """
+    Who appears in this scene, and in what role.
+
+    Two things here are not expressible in the field type and are easy to get wrong:
+
+    List ORDER IS BILLING ORDER, as the site credits it, and it is frequently the only cast ordering
+    that exists anywhere. Sorting by name or by id destroys information.
+
+    `as` is the role AS CREDITED -- a character name, or one of the placeholders a site uses when it
+    has no character (`GENDER`, `SELF`). Those are site vocabulary, not placeholders to clean up, so
+    preserve them verbatim.
+
+    Example: `[ { name: "A Person", as: "Dr. X" }, { name: "B Person", as: "GENDER" } ]`
+    """
   performers: [PerformerAppearance!]!
+  """
+    Perceptual hashes of this scene image files -- the evidence that two sites pages are the same
+    video even when their titles differ.
+
+    Computed server-side from the images; a client never supplies these.
+
+    `is_submitted` reports the hashes the site has already submitted for. A form uses it to tell
+    "already known" from "new", which is what stops a resubmission of a scene that is already here.
+    """
   fingerprints(is_submitted: Boolean = False): [Fingerprint!]!
+  """
+    Runtime in SECONDS, not a formatted string. `null` when the site does not state one.
+
+    Examples: `3720` (62 minutes), `145` (2:25).
+
+    Round to the nearest second. A value precise to milliseconds came from a container rather than
+    from site metadata, and duration is compared during scene matching -- false precision compares as
+    a different value, so it makes matching worse rather than better.
+    """
   duration: Int
   director: String
+  """
+    The site own identifier for this scene: a catalogue or product number, not a title.
+
+    Example: `ABC-1234`.
+
+    Leave blank when the site has none. A wrong code is worse than no code, because this is the
+    field a scraper trusts first -- a plausible wrong number attaches this scene metadata to
+    another scene entirely.
+    """
   code: String
   deleted: Boolean!
   edits: [Edit!]!
