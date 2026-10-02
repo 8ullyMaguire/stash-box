@@ -30,6 +30,10 @@ each takes the next free number at the time it is built rather than reserving a 
 
 ## Phase A — diff legibility and stale-edit safety (#11, #40, #41, #94)
 
+**STATUS: COMPLETE** (commits `4e2dc025`, `7e8eea78`, `6a5efc65`). All four items built
+and reachable from GraphQL as `Edit.diff`, `Edit.stale`, `Edit.rebase`, `Edit.image_diff`.
+No migration, as predicted.
+
 **First, because a stale pending edit is the failure that loses an author's work silently.**
 Every later phase here adds more concurrent editors, which makes it more likely.
 
@@ -45,6 +49,38 @@ Every later phase here adds more concurrent editors, which makes it more likely.
 
 No migration. Verification: a test that a stale edit's three-way view shows all three values,
 and that a non-overlapping edit rebases while an overlapping one does not.
+
+**Both stated verifications exist** in `internal/service/edit/editdiff_test.go`:
+`TestAnEditWhoseFieldMovedSinceIsStale` asserts all three values (original / proposed / current),
+`TestANonOverlappingStaleEditMayBeRebased` and `TestAnEditOverlappingAnAppliedChangeIsNotRebased`
+cover the two rebase cases. A mutation that redefines staleness on the proposal instead of the base
+turns 3 tests red, so the distinction is guarded rather than merely documented.
+
+**TWO THINGS THAT ARE NOT WHAT THE NAMES SUGGEST, and cost real time to establish:**
+
+- **The image diff is a MEMBERSHIP diff, not a picture diff.** The item asks to read "the existing
+  image history". There is none of replacements: `images` has no versioning column, and
+  `image_audit` records only `CATEGORIZE`/`ORGANIZE` — its action CHECK constraint admits exactly
+  two values and its only writer is `internal/service/image/service.go:618`. Adding real history
+  would mean a migration that starts recording today, so the feature would work only for edits made
+  after the deploy. What is built instead reports which image ids enter and leave, and whether that
+  plan still holds. The schema says this in three places rather than letting the name imply
+  otherwise.
+- **Relationship staleness is implemented ONLY for image sets.** The scalar pass skips
+  `added_*`/`removed_*` because there is no "current added_urls" to compare — but an image SET's
+  current value genuinely exists (the entity has image ids now), which is the one relationship where
+  the three-way comparison is well defined. So `internal/api/edit_live_adapters.go`'s
+  `isEntityStateField` excludes the rest by name, with the reason, and
+  `TestRelationshipFieldsAreNotClaimed` holds the line so the gap stays visible.
+
+**The hard part was not the diff; it was the third side.** A pending edit stores `old_data` (what
+the author saw) and `new_data` (their proposal). Comparing the live entity requires speaking the
+PAYLOAD's field names, and the models do not: `Performer.BirthDate` marshals as `birth_date`,
+`Studio.ParentStudioID` as `parent_studio_id`, `Tag.CategoryID` has no tag at all. Marshalling a live
+entity directly makes every field look moved, so every pending edit reports itself stale — and it
+looks plausible while doing it. `TestEveryPayloadScalarHasAnAdapter` derives the field list by
+reflection so a new scalar cannot be added without an adapter line; it found `code` missing on
+`SceneEdit` on its first run.
 
 ## Phase B — form ergonomics and duplicate prevention (#1, #2, #8, #16, #17, #18, #25, #90, #91)
 
