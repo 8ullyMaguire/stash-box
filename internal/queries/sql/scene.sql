@@ -57,11 +57,15 @@ SELECT * FROM scenes WHERE id = ANY($1::UUID[]) ORDER BY title;
 -- once in a CTE applies the cast a single time and every LENGTH and LEFT below sees text.
 --
 -- There was a SECOND integer leak, and it is the one that actually bit. `LEAST(LENGTH(a), LENGTH(b))`
--- already returns integer (verified: `pg_typeof(LEAST(LENGTH('abcd'::text), LENGTH('x'::text)))` is
--- integer), so wrapping THAT in LENGTH() asks for the length of a number. Hence
--- `LENGTH(LEAST(...))::int` becoming `LEAST(...)::int` -- the LEAST result IS the character count,
--- and LEFT() wants exactly that. Measured against the live schema rather than assumed: both forms
--- are written out here because neither reads as the fix.
+-- already returns integer -- verified against the live schema, not assumed:
+--     SELECT pg_typeof(LEAST(LENGTH('abcd'::text), LENGTH('x'::text)));   -- integer
+-- so wrapping THAT in LENGTH() asks for the length of a NUMBER. The fix is to drop the outer LENGTH
+-- entirely: `LENGTH(LEAST(...))::int` becomes `LEAST(...)::int`, because the LEAST result already
+-- IS a character count and LEFT() wants exactly that.
+--
+-- Neither form reads as the fix, which is why the reasoning is here. The error names a missing
+-- FUNCTION and never a mistyped cast, so the only way to find this is to ask Postgres what a
+-- subexpression actually returns rather than reasoning about it.
 --
 -- `NULLIF(d, '')` treats an empty-string date as "not supplied", exactly as a NULL is. A form that
 -- submits a blank field means it, not "a date of zero length".
