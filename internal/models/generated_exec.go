@@ -618,6 +618,13 @@ type ComplexityRoot struct {
 		Read    func(childComplexity int) int
 	}
 
+	PendingEditQuota struct {
+		Limit     func(childComplexity int) int
+		Limited   func(childComplexity int) int
+		Pending   func(childComplexity int) int
+		Remaining func(childComplexity int) int
+	}
+
 	Performer struct {
 		Age             func(childComplexity int) int
 		Aliases         func(childComplexity int) int
@@ -784,6 +791,7 @@ type ComplexityRoot struct {
 		MyIdentificationDetectiveScore func(childComplexity int) int
 		OpenThemeProposals             func(childComplexity int) int
 		PendingEditCountForScene       func(childComplexity int, sceneID uuid.UUID) int
+		PendingEditQuota               func(childComplexity int) int
 		PerformerChangelog             func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		QueryEdits                     func(childComplexity int, input EditQueryInput) int
 		QueryExistingPerformer         func(childComplexity int, input QueryExistingPerformerInput) int
@@ -1509,6 +1517,7 @@ type QueryResolver interface {
 	CountIncompleteEntities(ctx context.Context, entityType EntityType, below int) (int, error)
 	InstanceDirectory(ctx context.Context, filters *InstanceDirectoryFilterInput) (*InstanceDirectory, error)
 	PendingEditCountForScene(ctx context.Context, sceneID uuid.UUID) (int, error)
+	PendingEditQuota(ctx context.Context) (*PendingEditQuota, error)
 	EloMatchup(ctx context.Context, entityType EloEntityType) (*EloMatchup, error)
 	EloRating(ctx context.Context, entityType EloEntityType, id uuid.UUID) (*EloRating, error)
 	EloLeaderboard(ctx context.Context, entityType EloEntityType, limit *int) (*EloLeaderboard, error)
@@ -4350,6 +4359,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Notification.Read(childComplexity), true
 
+	case "PendingEditQuota.limit":
+		if e.ComplexityRoot.PendingEditQuota.Limit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PendingEditQuota.Limit(childComplexity), true
+	case "PendingEditQuota.limited":
+		if e.ComplexityRoot.PendingEditQuota.Limited == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PendingEditQuota.Limited(childComplexity), true
+	case "PendingEditQuota.pending":
+		if e.ComplexityRoot.PendingEditQuota.Pending == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PendingEditQuota.Pending(childComplexity), true
+	case "PendingEditQuota.remaining":
+		if e.ComplexityRoot.PendingEditQuota.Remaining == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PendingEditQuota.Remaining(childComplexity), true
+
 	case "Performer.age":
 		if e.ComplexityRoot.Performer.Age == nil {
 			break
@@ -5382,6 +5416,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.PendingEditCountForScene(childComplexity, args["scene_id"].(uuid.UUID)), true
+	case "Query.pendingEditQuota":
+		if e.ComplexityRoot.Query.PendingEditQuota == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.PendingEditQuota(childComplexity), true
 	case "Query.performerChangelog":
 		if e.ComplexityRoot.Query.PerformerChangelog == nil {
 			break
@@ -8433,7 +8473,63 @@ extend type Query {
   """
   pendingEditCountForScene(scene_id: ID!): Int! @hasRole(role: READ)
 }
-`, BuiltIn: false},
+extend type Query {
+  """
+  How many more edits the calling user may submit here, and whether a limit is even in force
+  (SPEC §7.26 #17, phase B).
+
+  Counts PENDING edits authored by the caller across every entity type. Not all-time: an all-time
+  cap punishes an author who has contributed for years, which is the opposite of what an instance
+  wants. Not applied edits either: that is not knowable at submit time, which is the entire point of
+  a pending edit.
+
+  NOT ENFORCED, and that is the point of the field rather than a caveat on it. Nothing refuses a
+  submission because of this number. A hard block on a cap that did not exist until this shipped
+  would break working clients on upgrade — an author mid-project refused at the submit button, with
+  no warning and no route to appeal. The server's own precedent is a bound that clamps rather than
+  refuses (` + "`" + `config.ClampThemeShare` + "`" + `). So this reports headroom, a client can warn before the author
+  spends an hour on an edit, and the operator decides what to do about it.
+
+  ` + "`" + `limited` + "`" + ` is false when the instance configures no quota, and ` + "`" + `remaining` + "`" + ` is then 0 rather than
+  some large number — a client must check ` + "`" + `limited` + "`" + ` first and show nothing, because 0 is
+  indistinguishable from "no headroom left" to a caller that only reads the number.
+
+  ` + "`" + `remaining` + "`" + ` goes NEGATIVE when the author is already over the cap. It is not clamped at zero, so a
+  client can say "you are 2 over" and a caller comparing ` + "`" + `remaining > 0` + "`" + ` does not mistake being over
+  the line for being at it.
+  """
+  pendingEditQuota: PendingEditQuota! @hasRole(role: READ)
+}
+
+"""
+One author's remaining update headroom (SPEC §7.26 #17).
+
+A struct rather than a bare Int, because two questions cannot both live in one number: "how many more
+may I submit" and "is there a limit at all". -1 as "unlimited" collides with the clamp that turns a
+negative configured quota into 0, and 0 as "no headroom" collides with "unlimited".
+"""
+type PendingEditQuota {
+  """
+  PENDING edits this author already has outstanding, across every entity type. Not the same as the
+  queue size on any one entity, which is ` + "`" + `Scene.pending_edit_count` + "`" + `.
+  """
+  pending: Int!
+
+  "The configured cap, where 0 means unlimited."
+  limit: Int!
+
+  """
+  Remaining headroom. NEGATIVE when the author is already over the cap, deliberately not clamped at
+  zero.
+  """
+  remaining: Int!
+
+  """
+  Whether a cap is in force. False on an instance that configures no quota — check this before
+  showing ` + "`" + `remaining` + "`" + `, because 0 means both "no headroom" and "no limit".
+  """
+  limited: Boolean!
+}`, BuiltIn: false},
 	{Name: "../../graphql/schema/types/elo.graphql", Input: `# Elo ranking (SPEC §9).
 #
 # The matchup flow: "two performers side by side, who do you prefer, one click,
@@ -12724,6 +12820,20 @@ func (ec *executionContext) childFields_Notification(ctx context.Context, field 
 		return ec.fieldContext_Notification_data(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Notification", field.Name)
+}
+
+func (ec *executionContext) childFields_PendingEditQuota(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "pending":
+		return ec.fieldContext_PendingEditQuota_pending(ctx, field)
+	case "limit":
+		return ec.fieldContext_PendingEditQuota_limit(ctx, field)
+	case "remaining":
+		return ec.fieldContext_PendingEditQuota_remaining(ctx, field)
+	case "limited":
+		return ec.fieldContext_PendingEditQuota_limited(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type PendingEditQuota", field.Name)
 }
 
 func (ec *executionContext) childFields_Performer(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -28365,6 +28475,98 @@ func (ec *executionContext) fieldContext_Notification_data(_ context.Context, fi
 	return graphql.NewScalarFieldContext("Notification", field, true, true, errors.New("field of type NotificationData does not have child fields"))
 }
 
+func (ec *executionContext) _PendingEditQuota_pending(ctx context.Context, field graphql.CollectedField, obj *PendingEditQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PendingEditQuota_pending(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pending, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PendingEditQuota_pending(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PendingEditQuota", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _PendingEditQuota_limit(ctx context.Context, field graphql.CollectedField, obj *PendingEditQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PendingEditQuota_limit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Limit, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PendingEditQuota_limit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PendingEditQuota", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _PendingEditQuota_remaining(ctx context.Context, field graphql.CollectedField, obj *PendingEditQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PendingEditQuota_remaining(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Remaining, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PendingEditQuota_remaining(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PendingEditQuota", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _PendingEditQuota_limited(ctx context.Context, field graphql.CollectedField, obj *PendingEditQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PendingEditQuota_limited(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Limited, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PendingEditQuota_limited(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PendingEditQuota", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _Performer_id(ctx context.Context, field graphql.CollectedField, obj *Performer) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -34140,6 +34342,56 @@ func (ec *executionContext) fieldContext_Query_pendingEditCountForScene(ctx cont
 	if fc.Args, err = ec.field_Query_pendingEditCountForScene_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_pendingEditQuota(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_pendingEditQuota(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().PendingEditQuota(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *PendingEditQuota
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *PendingEditQuota
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *PendingEditQuota) graphql.Marshaler {
+			return ec.marshalNPendingEditQuota2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPendingEditQuota(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_pendingEditQuota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PendingEditQuota(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -56013,6 +56265,59 @@ func (ec *executionContext) _Notification(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var pendingEditQuotaImplementors = []string{"PendingEditQuota"}
+
+func (ec *executionContext) _PendingEditQuota(ctx context.Context, sel ast.SelectionSet, obj *PendingEditQuota) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, pendingEditQuotaImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PendingEditQuota")
+		case "pending":
+			out.Values[i] = ec._PendingEditQuota_pending(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "limit":
+			out.Values[i] = ec._PendingEditQuota_limit(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "remaining":
+			out.Values[i] = ec._PendingEditQuota_remaining(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "limited":
+			out.Values[i] = ec._PendingEditQuota_limited(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var performerImplementors = []string{"Performer", "EditTarget", "SceneDraftPerformer"}
 
 func (ec *executionContext) _Performer(ctx context.Context, sel ast.SelectionSet, obj *Performer) graphql.Marshaler {
@@ -58965,6 +59270,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_pendingEditCountForScene(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "pendingEditQuota":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_pendingEditQuota(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -67303,6 +67630,16 @@ func (ec *executionContext) unmarshalNOperationEnum2githubᚗcomᚋstashappᚋst
 
 func (ec *executionContext) marshalNOperationEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐOperationEnum(ctx context.Context, sel ast.SelectionSet, v OperationEnum) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNPendingEditQuota2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPendingEditQuota(ctx context.Context, sel ast.SelectionSet, v *PendingEditQuota) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PendingEditQuota(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNPerformer2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformer(ctx context.Context, sel ast.SelectionSet, v Performer) graphql.Marshaler {

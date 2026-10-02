@@ -1168,6 +1168,25 @@ type NewUserInput struct {
 	InviteKey *uuid.UUID `json:"invite_key,omitempty"`
 }
 
+// One author's remaining update headroom (SPEC §7.26 #17).
+//
+// A struct rather than a bare Int, because two questions cannot both live in one number: "how many more
+// may I submit" and "is there a limit at all". -1 as "unlimited" collides with the clamp that turns a
+// negative configured quota into 0, and 0 as "no headroom" collides with "unlimited".
+type PendingEditQuota struct {
+	// PENDING edits this author already has outstanding, across every entity type. Not the same as the
+	// queue size on any one entity, which is `Scene.pending_edit_count`.
+	Pending int `json:"pending"`
+	// The configured cap, where 0 means unlimited.
+	Limit int `json:"limit"`
+	// Remaining headroom. NEGATIVE when the author is already over the cap, deliberately not clamped at
+	// zero.
+	Remaining int `json:"remaining"`
+	// Whether a cap is in force. False on an instance that configures no quota — check this before
+	// showing `remaining`, because 0 means both "no headroom" and "no limit".
+	Limited bool `json:"limited"`
+}
+
 type PerformerAppearance struct {
 	Performer *Performer `json:"performer"`
 	// Performing as alias

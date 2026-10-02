@@ -179,6 +179,25 @@ type Querier interface {
 	// difference would only show up if the column were ever relaxed.
 	CountLintFindingsForPair(ctx context.Context, arg CountLintFindingsForPairParams) (int64, error)
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
+	// How many PENDING edits one author has outstanding, across EVERY entity type (SPEC §7.26 #17).
+	//
+	// The remaining-update quota's denominator. `target_type` partitions the rows and is deliberately
+	// NOT filtered: a per-type quota is four quotas, and an author working on both scenes and
+	// performers would hit a number they cannot reason about.
+	//
+	// COUNTING `edits` DIRECTLY rather than joining the target tables. An edit has exactly one target,
+	// so a join spanning all four would multiply rows and inflate the count -- a wrong number rather
+	// than a slow one. Same trap as the per-entity banner counts, avoided the same way.
+	//
+	// SERVED BY AN EXISTING COVERING INDEX: migration 68 built
+	// `edits_user_id_idx ON edits (user_id) INCLUDE (status, bot)`, so the leading column filters by
+	// author and `status` rides along in the index payload. No migration, and the count never touches
+	// the heap.
+	//
+	// `user_id = $1` excludes an authorless edit, which is correct: `edits.user_id` is nullable, and an
+	// edit with no author is nobody's outstanding work. It is still on the entity's queue, which is what
+	// the per-entity banner counts.
+	CountPendingEditsByUser(ctx context.Context, userID uuid.NullUUID) (int, error)
 	// The banner INSIDE THE FORM, which is a different question from the entity page's.
 	//
 	// "This author already has N pending edits on this scene" is about the work that would be

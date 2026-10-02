@@ -100,6 +100,20 @@ type config struct {
 	// change (SPEC 7.25.5) -- may exceed it. DefaultThemeGMax is the starting value; the
 	// real bound is operator policy and SPEC 7.25.6 deliberately leaves it open.
 	ThemeGMax float64 `mapstructure:"theme_g_max"`
+
+	// How many PENDING edits one author may have outstanding at once (SPEC §7.26 #17, phase B).
+	//
+	// 0 MEANS UNLIMITED, deliberately. Every other reading of an unset integer is "nothing is
+	// allowed", which would hand an operator who never configured this an instance nobody can
+	// contribute to -- the failure lands on contributors, not on whoever wrote the yaml.
+	//
+	// REPORTED AND NOT ENFORCED. A hard block on a cap that did not exist until this commit breaks
+	// working clients on upgrade, refusing submissions with no warning and no appeal. The instance's
+	// own precedent is ClampThemeShare: a bound that clamps rather than refuses.
+	//
+	// Pending edits authored, across all entity types -- a cap that resets per type is four caps,
+	// and an author working on scenes and performers would hit a number they cannot reason about.
+	EditPendingQuota int `mapstructure:"edit_pending_quota"`
 	// Where a user's gravity slider sits before they touch it: 0 = pure personal,
 	// 1 = pure instance theme.
 	//
@@ -211,6 +225,7 @@ var C = &config{
 	RequireSceneDraft:       false,
 	RequireTagRole:          false,
 	ThemeGMax:               DefaultThemeGMax,
+	EditPendingQuota:        DefaultEditPendingQuota,
 	ThemeDefault:            DefaultThemeDefault,
 	// Upstream #1269: genital attributes are opt-in per instance. The default stays
 	// false because the feature is not what every instance wants exposed.
@@ -665,6 +680,30 @@ const (
 	// user's feed the instance's taste before they have seen the control that changes it.
 	DefaultThemeDefault = 0.25
 )
+
+// DefaultEditPendingQuota is the starting value: unlimited, so an instance that never configures
+// this behaves exactly as it did before the setting existed.
+const DefaultEditPendingQuota = 0
+
+// ClampEditPendingQuota bounds the configured quota to a NON-NEGATIVE count, and is EXPORTED so
+// every reader uses one implementation.
+//
+// A NEGATIVE quota becomes 0 = unlimited, which is the fail-safe direction: a typo in yaml must not
+// produce an instance that refuses every contribution. There is no upper clamp because a large cap
+// is a policy choice, not a hazard -- clamping it to some arbitrary maximum would silently stop an
+// operator setting a limit they intended.
+func ClampEditPendingQuota(v int) int {
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+// GetEditPendingQuota returns how many pending edits one author may have outstanding, where 0 means
+// unlimited.
+func GetEditPendingQuota() int {
+	return ClampEditPendingQuota(C.EditPendingQuota)
+}
 
 // GetThemeGMax returns the operator's cap on the theme's share of any ranking.
 func GetThemeGMax() float64 {

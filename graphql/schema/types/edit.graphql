@@ -363,3 +363,60 @@ extend type Query {
   """
   pendingEditCountForScene(scene_id: ID!): Int! @hasRole(role: READ)
 }
+extend type Query {
+  """
+  How many more edits the calling user may submit here, and whether a limit is even in force
+  (SPEC §7.26 #17, phase B).
+
+  Counts PENDING edits authored by the caller across every entity type. Not all-time: an all-time
+  cap punishes an author who has contributed for years, which is the opposite of what an instance
+  wants. Not applied edits either: that is not knowable at submit time, which is the entire point of
+  a pending edit.
+
+  NOT ENFORCED, and that is the point of the field rather than a caveat on it. Nothing refuses a
+  submission because of this number. A hard block on a cap that did not exist until this shipped
+  would break working clients on upgrade — an author mid-project refused at the submit button, with
+  no warning and no route to appeal. The server's own precedent is a bound that clamps rather than
+  refuses (`config.ClampThemeShare`). So this reports headroom, a client can warn before the author
+  spends an hour on an edit, and the operator decides what to do about it.
+
+  `limited` is false when the instance configures no quota, and `remaining` is then 0 rather than
+  some large number — a client must check `limited` first and show nothing, because 0 is
+  indistinguishable from "no headroom left" to a caller that only reads the number.
+
+  `remaining` goes NEGATIVE when the author is already over the cap. It is not clamped at zero, so a
+  client can say "you are 2 over" and a caller comparing `remaining > 0` does not mistake being over
+  the line for being at it.
+  """
+  pendingEditQuota: PendingEditQuota! @hasRole(role: READ)
+}
+
+"""
+One author's remaining update headroom (SPEC §7.26 #17).
+
+A struct rather than a bare Int, because two questions cannot both live in one number: "how many more
+may I submit" and "is there a limit at all". -1 as "unlimited" collides with the clamp that turns a
+negative configured quota into 0, and 0 as "no headroom" collides with "unlimited".
+"""
+type PendingEditQuota {
+  """
+  PENDING edits this author already has outstanding, across every entity type. Not the same as the
+  queue size on any one entity, which is `Scene.pending_edit_count`.
+  """
+  pending: Int!
+
+  "The configured cap, where 0 means unlimited."
+  limit: Int!
+
+  """
+  Remaining headroom. NEGATIVE when the author is already over the cap, deliberately not clamped at
+  zero.
+  """
+  remaining: Int!
+
+  """
+  Whether a cap is in force. False on an instance that configures no quota — check this before
+  showing `remaining`, because 0 means both "no headroom" and "no limit".
+  """
+  limited: Boolean!
+}

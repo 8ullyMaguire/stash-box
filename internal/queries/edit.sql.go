@@ -21,6 +21,38 @@ func (q *Queries) CancelUserEdits(ctx context.Context, userID uuid.NullUUID) err
 	return err
 }
 
+const countPendingEditsByUser = `-- name: CountPendingEditsByUser :one
+SELECT count(*)::INT
+FROM edits e
+WHERE e.user_id = $1
+  AND e.status = 'PENDING'
+`
+
+// How many PENDING edits one author has outstanding, across EVERY entity type (SPEC §7.26 #17).
+//
+// The remaining-update quota's denominator. `target_type` partitions the rows and is deliberately
+// NOT filtered: a per-type quota is four quotas, and an author working on both scenes and
+// performers would hit a number they cannot reason about.
+//
+// COUNTING `edits` DIRECTLY rather than joining the target tables. An edit has exactly one target,
+// so a join spanning all four would multiply rows and inflate the count -- a wrong number rather
+// than a slow one. Same trap as the per-entity banner counts, avoided the same way.
+//
+// SERVED BY AN EXISTING COVERING INDEX: migration 68 built
+// `edits_user_id_idx ON edits (user_id) INCLUDE (status, bot)`, so the leading column filters by
+// author and `status` rides along in the index payload. No migration, and the count never touches
+// the heap.
+//
+// `user_id = $1` excludes an authorless edit, which is correct: `edits.user_id` is nullable, and an
+// edit with no author is nobody's outstanding work. It is still on the entity's queue, which is what
+// the per-entity banner counts.
+func (q *Queries) CountPendingEditsByUser(ctx context.Context, userID uuid.NullUUID) (int, error) {
+	row := q.db.QueryRow(ctx, countPendingEditsByUser, userID)
+	var column_1 int
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPendingEditsByUserAndTarget = `-- name: CountPendingEditsByUserAndTarget :one
 SELECT count(*)::INT
 FROM edits e

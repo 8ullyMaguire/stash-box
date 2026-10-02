@@ -1834,3 +1834,68 @@ func (s *Edit) CountPendingForStudio(ctx context.Context, studioID uuid.UUID) (i
 func (s *Edit) CountPendingForTag(ctx context.Context, tagID uuid.UUID) (int, error) {
 	return s.queries.CountPendingTagEdits(ctx, tagID)
 }
+
+// PendingEditQuota is one author's remaining headroom, and whether a quota is even in force.
+//
+// A TYPED PAIR RATHER THAN AN INT. The two facts a client needs are "how many more may I submit" and
+// "is there a limit at all", and they cannot both be expressed in one integer: -1 as "unlimited"
+// collides with a clamp that turns a negative quota into 0, and 0 as "no headroom" collides with
+// "unlimited". A struct makes the second question answerable without a magic number, and it leaves
+// room to add `resetsAt` if a windowed quota is ever wanted -- which is a field addition, not a
+// change of meaning for an existing one.
+type PendingEditQuota struct {
+	// Outstanding PENDING edits this author already has, across every entity type.
+	Pending int
+
+	// The configured cap, where 0 means UNLIMITED -- see `config.GetEditPendingQuota`.
+	Limit int
+
+	// Remaining headroom. NEGATIVE when the author is already over the cap, which is the honest
+	// answer: the number goes below zero rather than clamping at 0, so a client can say "you are N
+	// over" instead of "you have none left" and a caller comparing Remaining to zero does not
+	// mistake being over the line for being at it.
+	Remaining int
+
+	// Whether a cap is in force at all. False when Limit is 0 (unlimited), and a client should
+	// then show nothing rather than a large number that implies a boundary.
+	Limited bool
+}
+
+// GetPendingEditQuota reports an author's remaining update headroom (SPEC §7.26 #17, phase B).
+//
+// REPORTED AND NOT ENFORCED, which is the decision this exists to make visible. Nothing refuses a
+// submission because of this number. A hard block on a cap that did not exist until this commit
+// breaks working clients on upgrade: an author mid-project would be refused at the submit button
+// with no warning and no route to appeal. The instance's own precedent is `config.ClampThemeShare`
+// -- a bound that clamps rather than refuses -- so this reports and a client warns. Enforcement, if
+// anyone wants it, is a separate decision with its own opt-in.
+//
+// PENDING edits AUTHORED, across every entity type. Pending rather than all-time, because all-time
+// punishes an author who has contributed for years; applied rather than pending is not knowable at
+// submit time, which is the whole point of a pending edit.
+func (s *Edit) GetPendingEditQuota(ctx context.Context, userID uuid.UUID) (*PendingEditQuota, error) {
+	pending, err := s.queries.CountPendingEditsByUser(ctx, uuid.NullUUID{UUID: userID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+
+	// The clamped accessor, never the raw config field. An operator who writes a negative number
+	// gets unlimited rather than an instance that refuses every contribution, and the failure lands
+	// on contributors rather than on whoever typed the yaml.
+	limit := config.GetEditPendingQuota()
+
+	q := &PendingEditQuota{
+		Pending: int(pending),
+		Limit:   limit,
+		Limited: limit > 0,
+	}
+
+	// Unlimited is reported as 0 remaining with Limited false, so a client checks Limited first and
+	// shows nothing. Zero would be a defensible reading of "unlimited remaining" but it is
+	// indistinguishable from "no headroom" to a client that only reads the number.
+	if q.Limited {
+		q.Remaining = limit - int(pending)
+	}
+
+	return q, nil
+}
