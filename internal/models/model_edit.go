@@ -279,9 +279,17 @@ type SceneEdit struct {
 	AddedFingerprints   []FingerprintInput         `json:"added_fingerprints,omitempty"`
 	RemovedFingerprints []FingerprintInput         `json:"removed_fingerprints,omitempty"`
 	Duration            *int                       `json:"duration,omitempty"`
-	Director            *string                    `json:"director,omitempty"`
-	Code                *string                    `json:"code,omitempty"`
-	DraftID             *uuid.UUID                 `json:"draft_id,omitempty"`
+	// #25: entities this edit PROPOSES creating, because the author referenced a studio/tag/performer
+	// by name that does not exist yet. Staged as data rather than as nested edit rows because the join
+	// tables (`studio_edits`, `tag_edits`, `performer_edits`) carry NOT NULL foreign keys to the entity
+	// being edited — migration 05 — so there is no way to point an edit row at something not yet
+	// created. See NewSceneProposal in internal/service/edit/scene.go.
+	ProposedStudio     *StudioProposal     `json:"proposed_studio,omitempty"`
+	ProposedTags       []TagProposal       `json:"proposed_tags,omitempty"`
+	ProposedPerformers []PerformerProposal `json:"proposed_performers,omitempty"`
+	Director           *string             `json:"director,omitempty"`
+	Code               *string             `json:"code,omitempty"`
+	DraftID            *uuid.UUID          `json:"draft_id,omitempty"`
 }
 
 func (SceneEdit) IsEditDetails() {}
@@ -290,6 +298,33 @@ type SceneEditData struct {
 	New          *SceneEdit  `json:"new_data,omitempty"`
 	Old          *SceneEdit  `json:"old_data,omitempty"`
 	MergeSources []uuid.UUID `json:"merge_sources,omitempty"`
+}
+
+// #25. A proposal to CREATE an entity, staged on the scene edit that needs it.
+//
+// NAME AND URLS ARE THE WHOLE PROPOSAL, deliberately. A studio is `name` + `urls`; a tag is `name` +
+// `description`; a performer is `name` + `aliases` + `urls` + `gender`. Each Proposal type therefore
+// carries only the fields its own entity has, rather than a union or a generic "attributes" bag — a
+// generic bag would let a client propose a description for a studio, which has no such column, and the
+// failure would surface at apply time as a panic or a dropped field.
+//
+// `Names` IS A LIST because an author can plausibly type two studios that both do not exist, and making
+// them abandon the form to submit twice is the friction this item exists to remove.
+type StudioProposal struct {
+	Name string   `json:"name"`
+	Urls []string `json:"urls,omitempty"`
+}
+
+type TagProposal struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type PerformerProposal struct {
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases,omitempty"`
+	Urls    []string `json:"urls,omitempty"`
+	Gender  *string  `json:"gender,omitempty"`
 }
 
 type EditQuery struct {

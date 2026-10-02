@@ -2,9 +2,11 @@ package edit
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -356,6 +358,13 @@ func (m *SceneEditProcessor) applyEdit(scene *models.Scene) error {
 		return err
 	}
 
+	// BEFORE the operation switch, because the switch writes data.New.StudioID / AddedTags from these
+	// very fields. A proposal has to be resolved into real IDs first or the scene is written without
+	// its studio and the proposal is discarded without an error.
+	if err := m.applyProposals(data); err != nil {
+		return err
+	}
+
 	operation := m.operation()
 
 	switch operation {
@@ -664,4 +673,201 @@ func (m *SceneEditProcessor) MergeInto(source queries.Scene, target queries.Scen
 		SourceID: source.ID,
 		TargetID: target.ID,
 	})
+}
+
+// applyProposals turns the #25 inline-creation proposals into real entities, and rewrites the edit's
+// New payload to point at them.
+//
+// CREATES, THEN REWRITES THE PAYLOAD. The scene edit does not know the new IDs at submit time, so the
+// stored proposal is replaced by an ID reference as part of applying. The edit row is updated so that
+// what a reader sees afterwards — the edit detail page, the diff, the activity log — describes the edit
+// that actually happened rather than an intention.
+//
+// REUSES RATHER THAN DUPLICATES. If an entity with the same name appeared between submit and apply, this
+// attaches the existing one instead of creating a second. Two studios with the same name would be a
+// defect the duplicate-check tooling exists to prevent, and an author whose edit lands a week later should
+// not be the one who creates it.
+//
+// NAME COMPARISON IS THE SAME ONE `FindByName` USES, deliberately. If staging matched on a different rule
+// than creation, a proposal could fail to find a studio that was sitting right there under the lookup the
+// apply path uses, and the author would get a duplicate with no error anywhere.
+func (m *SceneEditProcessor) applyProposals(data *models.SceneEditData) error {
+	if data == nil || data.New == nil {
+		return nil
+	}
+
+	// CAPTURED BEFORE THE WORK, and that ordering is load-bearing rather than stylistic: the loops below
+	// clear every proposal slice as they consume it, so asking afterwards would always answer "nothing
+	// was staged" and skip the SetData that persists the rewrite.
+	staged := data.New.ProposedStudio != nil ||
+		len(data.New.ProposedTags) > 0 ||
+		len(data.New.ProposedPerformers) > 0
+
+	if proposal := data.New.ProposedStudio; proposal != nil {
+		studio, err := m.findOrCreateStudio(proposal)
+		if err != nil {
+			return err
+		}
+		data.New.StudioID = &studio.ID
+		data.New.ProposedStudio = nil
+	}
+
+	for i, proposal := range data.New.ProposedTags {
+		tag, err := m.findOrCreateTag(proposal)
+		if err != nil {
+			return err
+		}
+		data.New.AddedTags = append(data.New.AddedTags, tag.ID)
+		data.New.ProposedTags[i] = models.TagProposal{}
+	}
+	data.New.ProposedTags = nil
+
+	for i, proposal := range data.New.ProposedPerformers {
+		performer, err := m.findOrCreatePerformer(proposal)
+		if err != nil {
+			return err
+		}
+		data.New.AddedPerformers = append(data.New.AddedPerformers, models.PerformerAppearanceInput{
+			PerformerID: performer.ID,
+		})
+		data.New.ProposedPerformers[i] = models.PerformerProposal{}
+	}
+	data.New.ProposedPerformers = nil
+
+	// Put the rewritten payload back ON THE EDIT, not into the database.
+	//
+	// `Edit.ApplyEdit` finishes with `UpdateEdit(EditToUpdateParams(*edit))`, which writes the WHOLE row
+	// from this in-memory edit — including `data`. An earlier version of this function called
+	// `UpdateEditData` directly, which ran, and was then silently overwritten by that final write
+	// because `m.edit.Data` still held the proposal. A direct DB write inside the apply path cannot
+	// win: everything here is in one transaction and the edit row is written last, from memory.
+	//
+	// So this mutates `m.edit` and lets the existing write persist it. `data` and `m.edit.Data` are
+	// separate objects — `GetSceneData` unmarshals a copy — which is exactly why the rewrite had to be
+	// copied back explicitly.
+	if !staged {
+		return nil
+	}
+	return m.edit.SetData(*data)
+}
+
+func (m *SceneEditProcessor) findOrCreateStudio(proposal *models.StudioProposal) (*models.Studio, error) {
+	existing, err := m.queries.FindStudioByName(m.context, strings.ToUpper(proposal.Name))
+	if err == nil {
+		studio := converter.StudioToModel(existing)
+		return &studio, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	UUID, err := uuid.NewV7()
+	if err != nil {
+		return nil, err
+	}
+	created, err := m.queries.CreateStudio(m.context, queries.CreateStudioParams{
+		ID:   UUID,
+		Name: proposal.Name,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(proposal.Urls) > 0 {
+		urlParams := make([]queries.CreateStudioURLsParams, 0, len(proposal.Urls))
+		for _, url := range proposal.Urls {
+			urlParams = append(urlParams, queries.CreateStudioURLsParams{
+				StudioID: UUID,
+				Url:      url,
+			})
+		}
+		if _, err := m.queries.CreateStudioURLs(m.context, urlParams); err != nil {
+			return nil, err
+		}
+	}
+
+	studio := converter.StudioToModel(created)
+	return &studio, nil
+}
+
+func (m *SceneEditProcessor) findOrCreateTag(proposal models.TagProposal) (*models.Tag, error) {
+	existing, err := m.queries.FindTagByName(m.context, strings.ToUpper(proposal.Name))
+	if err == nil {
+		tag := converter.TagToModel(existing)
+		return &tag, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	UUID, err := uuid.NewV7()
+	if err != nil {
+		return nil, err
+	}
+	created, err := m.queries.CreateTag(m.context, queries.CreateTagParams{
+		ID:          UUID,
+		Name:        proposal.Name,
+		CategoryID:  uuid.NullUUID{},
+		Description: &proposal.Description,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	tag := converter.TagToModel(created)
+	return &tag, nil
+}
+
+func (m *SceneEditProcessor) findOrCreatePerformer(proposal models.PerformerProposal) (*models.Performer, error) {
+	existing, err := m.queries.FindPerformerByName(m.context, strings.ToUpper(proposal.Name))
+	if err == nil {
+		performer := converter.PerformerToModel(existing)
+		return &performer, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	UUID, err := uuid.NewV7()
+	if err != nil {
+		return nil, err
+	}
+	params := queries.CreatePerformerParams{
+		ID:     UUID,
+		Name:   proposal.Name,
+		Gender: (*models.GenderEnum)(proposal.Gender),
+	}
+	created, err := m.queries.CreatePerformer(m.context, params)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(proposal.Aliases) > 0 {
+		aliasParams := make([]queries.CreatePerformerAliasesParams, 0, len(proposal.Aliases))
+		for _, alias := range proposal.Aliases {
+			aliasParams = append(aliasParams, queries.CreatePerformerAliasesParams{
+				PerformerID: UUID,
+				Alias:       alias,
+			})
+		}
+		if _, err := m.queries.CreatePerformerAliases(m.context, aliasParams); err != nil {
+			return nil, err
+		}
+	}
+
+	if len(proposal.Urls) > 0 {
+		urlParams := make([]queries.CreatePerformerURLsParams, 0, len(proposal.Urls))
+		for _, url := range proposal.Urls {
+			urlParams = append(urlParams, queries.CreatePerformerURLsParams{
+				PerformerID: UUID,
+				Url:         url,
+			})
+		}
+		if _, err := m.queries.CreatePerformerURLs(m.context, urlParams); err != nil {
+			return nil, err
+		}
+	}
+
+	performer := converter.PerformerToModel(created)
+	return &performer, nil
 }

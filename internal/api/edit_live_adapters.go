@@ -96,6 +96,9 @@ func liveSceneToEditPayload(s *models.Scene) *models.SceneEdit {
 		// invisible: a scene edit that changed `code` would never have been reported as stale.
 		Code:     s.Code,
 		StudioID: nullUUIDToPtr(s.StudioID),
+		// ProposedStudio / ProposedTags / ProposedPerformers (#25) are deliberately absent: they are
+		// edit-only instructions with no live counterpart, which is why `isEntityStateField` excludes
+		// them by name rather than this adapter carrying a zero value for each.
 	}
 }
 
@@ -205,6 +208,13 @@ func payloadScalarFields(v any) map[string]bool {
 //     model_scene.go, model_tag.go, model_performer.go). It is provenance about the edit, not a
 //     property of the entity.
 //
+//   - #25's proposals (`proposed_studio`, `proposed_tags`, `proposed_performers`): an edit-only
+//     instruction to CREATE a studio/tag/performer that does not exist yet, consumed and cleared
+//     when the edit is applied. There is no live counterpart to compare it against, and the reason is
+//     structural rather than incidental: a studio either exists or does not, and `studio_id` is the
+//     live value for that question. "A studio somebody meant to create" is not a second state of a
+//     scene, so a staleness comparison for it would have nothing to compare.
+//
 // The exhaustiveness test demands an adapter for everything NOT excluded here, so adding a
 // genuinely comparable field to a payload struct fails the test until an adapter line exists --
 // which is the point. Adding a name to this list is a claim that it is not entity state, and the
@@ -213,7 +223,10 @@ func isEntityStateField(name string) bool {
 	switch {
 	case strings.HasPrefix(name, "added"), strings.HasPrefix(name, "remov"):
 		return false
-	case name == "draft_id":
+	case name == "draft_id",
+		name == "proposed_studio",
+		name == "proposed_tags",
+		name == "proposed_performers":
 		return false
 	}
 	return true

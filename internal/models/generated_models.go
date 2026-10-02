@@ -1308,6 +1308,20 @@ type PerformerEditOptionsInput struct {
 	SetMergeAliases *bool `json:"set_merge_aliases,omitempty"`
 }
 
+// A performer the author wants CREATED because the scene's performer does not exist yet (#25). Same
+// queue-riding rationale as StudioProposalInput.
+//
+// `aliases` matters more here than elsewhere: `performer_aliases` is unique on (performer_id, alias) and
+// stored CASE SENSITIVELY, so an alias that collides is a distinct row and a distinct collision. The
+// live alias-conflict warning (#90) is what catches that before submission, at edit time.
+type PerformerProposalInput struct {
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases,omitempty"`
+	Urls    []string `json:"urls,omitempty"`
+	// Optional. Passed through to the created performer; a value outside the enum is rejected at apply.
+	Gender *GenderEnum `json:"gender,omitempty"`
+}
+
 type PerformerQueryInput struct {
 	// Searches name and disambiguation - assumes like query unless quoted
 	Names *string `json:"names,omitempty"`
@@ -1624,20 +1638,29 @@ type SceneDraftInput struct {
 }
 
 type SceneEditDetailsInput struct {
-	Title          *string                    `json:"title,omitempty"`
-	Details        *string                    `json:"details,omitempty"`
-	Urls           []URL                      `json:"urls,omitempty"`
-	Date           *string                    `json:"date,omitempty"`
-	ProductionDate *string                    `json:"production_date,omitempty"`
-	StudioID       *uuid.UUID                 `json:"studio_id,omitempty"`
+	Title          *string    `json:"title,omitempty"`
+	Details        *string    `json:"details,omitempty"`
+	Urls           []URL      `json:"urls,omitempty"`
+	Date           *string    `json:"date,omitempty"`
+	ProductionDate *string    `json:"production_date,omitempty"`
+	StudioID       *uuid.UUID `json:"studio_id,omitempty"`
+	// Create this studio instead of naming an existing one (#25). Mutually exclusive with `studio_id`: a
+	// change proposes a value, not two. Sending both is rejected rather than silently preferring one.
+	ProposedStudio *StudioProposalInput       `json:"proposed_studio,omitempty"`
 	Performers     []PerformerAppearanceInput `json:"performers,omitempty"`
-	TagIds         []uuid.UUID                `json:"tag_ids,omitempty"`
-	ImageIds       []uuid.UUID                `json:"image_ids,omitempty"`
-	Duration       *int                       `json:"duration,omitempty"`
-	Director       *string                    `json:"director,omitempty"`
-	Code           *string                    `json:"code,omitempty"`
-	Fingerprints   []FingerprintInput         `json:"fingerprints,omitempty"`
-	DraftID        *uuid.UUID                 `json:"draft_id,omitempty"`
+	// Performers to CREATE as part of this edit (#25), for names that do not resolve to an existing
+	// performer. Additive with `performers`, because unlike a studio a scene may legitimately name several
+	// performers and only some of them are new.
+	ProposedPerformers []PerformerProposalInput `json:"proposed_performers,omitempty"`
+	TagIds             []uuid.UUID              `json:"tag_ids,omitempty"`
+	// Tags to CREATE as part of this edit (#25). Additive with `tag_ids`, for the same reason.
+	ProposedTags []TagProposalInput `json:"proposed_tags,omitempty"`
+	ImageIds     []uuid.UUID        `json:"image_ids,omitempty"`
+	Duration     *int               `json:"duration,omitempty"`
+	Director     *string            `json:"director,omitempty"`
+	Code         *string            `json:"code,omitempty"`
+	Fingerprints []FingerprintInput `json:"fingerprints,omitempty"`
+	DraftID      *uuid.UUID         `json:"draft_id,omitempty"`
 }
 
 type SceneEditInput struct {
@@ -1825,6 +1848,29 @@ type StudioEditInput struct {
 	Details *StudioEditDetailsInput `json:"details,omitempty"`
 }
 
+// A studio the author wants CREATED because the scene's studio does not exist yet (#25).
+//
+// Rides the scene edit rather than creating the studio immediately, and that is deliberate. Creating it
+// directly would need the MODIFY role — `studioCreate` is `@hasRole(role: MODIFY)` while `sceneEdit` is
+// `@hasRole(role: EDIT)` — so it would escalate every EDIT-role submitter to MODIFY for the duration of one
+// form, and it would put an entity into the database that nobody voted on, which is what §3.3 exists to
+// prevent. Instead this is a PROPOSAL: the studio appears when the edit is applied, through the same
+// review as the rest of the change.
+//
+// The trade-off, stated rather than hidden: the proposal is judged as part of the scene edit, so a curator
+// browsing pending STUDIO edits will not see a studio that is about to be born. §7.26.2 puts inline
+// creation in the scene edit form, so the scene edit is where the decision belongs.
+//
+// An EDIT-role user can submit this. A user without EDIT cannot, because the enclosing `sceneEdit`
+// requires EDIT — so the role check happens once, on the mutation that carries the proposal.
+type StudioProposalInput struct {
+	// The studio's name. Required: a studio with no name is not addressable by any client.
+	Name string `json:"name"`
+	// Optional. Normalised on apply by the same rules the scene URL normalisation uses, so a URL that would
+	// collapse to an existing studio's URL does not create a near-duplicate.
+	Urls []string `json:"urls,omitempty"`
+}
+
 type StudioQueryInput struct {
 	// Filter to search name - assumes like query unless quoted
 	Name *string `json:"name,omitempty"`
@@ -1890,6 +1936,13 @@ type TagEditInput struct {
 	Edit *EditInput `json:"edit"`
 	// Not required for destroy type
 	Details *TagEditDetailsInput `json:"details,omitempty"`
+}
+
+// A tag the author wants CREATED because the scene's tag does not exist yet (#25). Same queue-riding
+// rationale as StudioProposalInput.
+type TagProposalInput struct {
+	Name        string  `json:"name"`
+	Description *string `json:"description,omitempty"`
 }
 
 type TagQueryInput struct {

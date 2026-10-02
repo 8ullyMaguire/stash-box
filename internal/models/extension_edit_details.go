@@ -1,9 +1,11 @@
 package models
 
 import (
+	"errors"
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models/validator"
 	"github.com/stashapp/stash-box/pkg/utils"
+	"strings"
 )
 
 // validateTagEditLengths rejects values that would overflow their column.
@@ -287,10 +289,104 @@ func (e SceneEditDetailsInput) SceneEditFromDiff(orig Scene, inputArgs utils.Arg
 		oldData.Code, newData.Code = ed.string(orig.Code, e.Code)
 	}
 
+	if err := applyProposals(newData, e); err != nil {
+		return nil, err
+	}
+
 	return &SceneEditData{
 		New: newData,
 		Old: oldData,
 	}, nil
+}
+
+// applyProposals stages the #25 inline-creation proposals onto the payload.
+//
+// ONLY ever writes to `New`, never to `Old`. The diff summary renders Old -> New, so a proposal showing
+// up on both sides would read as "the studio existed and is being changed" rather than "the studio is
+// being created" — which is the single most important thing a reviewer needs to know about it.
+//
+// `oldData` is untouched on purpose, and that also means a subsequent UPDATE edit (which diffs the
+// proposal against itself) reports no change to it. That is correct: the proposal was made once, by
+// the author who typed the name, and a revision that leaves it alone has not changed the proposal.
+//
+// REJECTED RATHER THAN PREFERRED, when both an ID and a proposal are sent for the same slot. Silently
+// choosing one would let a client believe it had set a value it had not: an author whose form submits
+// both (say, a stale `studio_id` left over from a previous suggestion) would get whichever branch ran
+// first, and the other would vanish with no error. A scene edit is a proposal for a human to judge, so
+// an ambiguous one is refused rather than guessed at.
+var ErrStudioIdWithProposal = errors.New("studio_id and proposed_studio cannot both be set: the edit proposes one studio")
+
+// ErrProposalNeedsName, because a proposal with a blank name is not a proposal: the entity would be
+// created with no way for any client to refer to it, and `studios.name` / `tags.name` /
+// `performers.name` are all NOT NULL. Catching it at submit time tells the author which field is wrong,
+// instead of letting the edit fail at apply time on somebody else's watch.
+var ErrProposalNeedsName = errors.New("a proposed studio, tag or performer needs a name")
+
+func applyProposals(newData *SceneEdit, e SceneEditDetailsInput) error {
+	// A studio is a SINGLE slot on a scene, so a proposal and an id cannot coexist. `studio_id: null`
+	// is not a conflict — a client sending that is clearing the studio, which is a different edit.
+	if e.ProposedStudio != nil {
+		if e.StudioID != nil {
+			return ErrStudioIdWithProposal
+		}
+		name := strings.TrimSpace(e.ProposedStudio.Name)
+		if name == "" {
+			return ErrProposalNeedsName
+		}
+		newData.ProposedStudio = &StudioProposal{
+			Name: name,
+			Urls: trimAll(e.ProposedStudio.Urls),
+		}
+	}
+
+	// Tags and performers are LISTS on a scene, so a proposal is ADDITIVE with the ids: a scene may
+	// name several tags and only one of them be new. Both are nil-checked rather than length-checked,
+	// because gqlgen leaves an unsent list nil and an explicitly-empty one non-nil — and an author who
+	// submits an empty list is proposing nothing either way, so both correctly stage nothing.
+	for _, proposal := range e.ProposedTags {
+		name := strings.TrimSpace(proposal.Name)
+		if name == "" {
+			return ErrProposalNeedsName
+		}
+		staged := TagProposal{Name: name}
+		if proposal.Description != nil {
+			staged.Description = *proposal.Description
+		}
+		newData.ProposedTags = append(newData.ProposedTags, staged)
+	}
+
+	for _, proposal := range e.ProposedPerformers {
+		name := strings.TrimSpace(proposal.Name)
+		if name == "" {
+			return ErrProposalNeedsName
+		}
+		staged := PerformerProposal{
+			Name:    name,
+			Aliases: trimAll(proposal.Aliases),
+			Urls:    trimAll(proposal.Urls),
+		}
+		if proposal.Gender != nil {
+			gender := string(*proposal.Gender)
+			staged.Gender = &gender
+		}
+		newData.ProposedPerformers = append(newData.ProposedPerformers, staged)
+	}
+
+	return nil
+}
+
+// trimAll drops empty entries AND surrounding whitespace, rather than trimming each in place and
+// keeping the blanks. A form that submits a row the author cleared sends "", and an alias of "" in a
+// proposal would create a performer whose alias column holds an empty string — which #90's own query
+// has to NULLIF around to avoid matching every such performer. A URL is no different.
+func trimAll(in []string) []string {
+	var out []string
+	for _, value := range in {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func (e SceneEditDetailsInput) SceneEditFromMerge(orig Scene, sources []uuid.UUID, inputArgs utils.ArgumentsQuery) (*SceneEditData, error) {

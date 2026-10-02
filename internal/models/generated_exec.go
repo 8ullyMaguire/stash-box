@@ -7569,6 +7569,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputPerformerEditDetailsInput,
 		ec.unmarshalInputPerformerEditInput,
 		ec.unmarshalInputPerformerEditOptionsInput,
+		ec.unmarshalInputPerformerProposalInput,
 		ec.unmarshalInputPerformerQueryInput,
 		ec.unmarshalInputPerformerScenesInput,
 		ec.unmarshalInputPerformerSearchFilter,
@@ -7597,6 +7598,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputStudioDestroyInput,
 		ec.unmarshalInputStudioEditDetailsInput,
 		ec.unmarshalInputStudioEditInput,
+		ec.unmarshalInputStudioProposalInput,
 		ec.unmarshalInputStudioQueryInput,
 		ec.unmarshalInputStudioUpdateInput,
 		ec.unmarshalInputTagCategoryCreateInput,
@@ -7606,6 +7608,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputTagDestroyInput,
 		ec.unmarshalInputTagEditDetailsInput,
 		ec.unmarshalInputTagEditInput,
+		ec.unmarshalInputTagProposalInput,
 		ec.unmarshalInputTagQueryInput,
 		ec.unmarshalInputTagUpdateInput,
 		ec.unmarshalInputThemeWeightInput,
@@ -10749,6 +10752,59 @@ input SceneDestroyInput {
   id: ID!
 }
 
+"""
+A studio the author wants CREATED because the scene's studio does not exist yet (#25).
+
+Rides the scene edit rather than creating the studio immediately, and that is deliberate. Creating it
+directly would need the MODIFY role — ` + "`" + `studioCreate` + "`" + ` is ` + "`" + `@hasRole(role: MODIFY)` + "`" + ` while ` + "`" + `sceneEdit` + "`" + ` is
+` + "`" + `@hasRole(role: EDIT)` + "`" + ` — so it would escalate every EDIT-role submitter to MODIFY for the duration of one
+form, and it would put an entity into the database that nobody voted on, which is what §3.3 exists to
+prevent. Instead this is a PROPOSAL: the studio appears when the edit is applied, through the same
+review as the rest of the change.
+
+The trade-off, stated rather than hidden: the proposal is judged as part of the scene edit, so a curator
+browsing pending STUDIO edits will not see a studio that is about to be born. §7.26.2 puts inline
+creation in the scene edit form, so the scene edit is where the decision belongs.
+
+An EDIT-role user can submit this. A user without EDIT cannot, because the enclosing ` + "`" + `sceneEdit` + "`" + `
+requires EDIT — so the role check happens once, on the mutation that carries the proposal.
+"""
+input StudioProposalInput {
+  """The studio's name. Required: a studio with no name is not addressable by any client."""
+  name: String!
+
+  """
+  Optional. Normalised on apply by the same rules the scene URL normalisation uses, so a URL that would
+  collapse to an existing studio's URL does not create a near-duplicate.
+  """
+  urls: [String!]
+}
+
+"""
+A tag the author wants CREATED because the scene's tag does not exist yet (#25). Same queue-riding
+rationale as StudioProposalInput.
+"""
+input TagProposalInput {
+  name: String!
+  description: String
+}
+
+"""
+A performer the author wants CREATED because the scene's performer does not exist yet (#25). Same
+queue-riding rationale as StudioProposalInput.
+
+` + "`" + `aliases` + "`" + ` matters more here than elsewhere: ` + "`" + `performer_aliases` + "`" + ` is unique on (performer_id, alias) and
+stored CASE SENSITIVELY, so an alias that collides is a distinct row and a distinct collision. The
+live alias-conflict warning (#90) is what catches that before submission, at edit time.
+"""
+input PerformerProposalInput {
+  name: String!
+  aliases: [String!]
+  urls: [String!]
+  """Optional. Passed through to the created performer; a value outside the enum is rejected at apply."""
+  gender: GenderEnum
+}
+
 input SceneEditDetailsInput {
   title: String
   details: String
@@ -10756,8 +10812,23 @@ input SceneEditDetailsInput {
   date: String
   production_date: String
   studio_id: ID
+  """
+  Create this studio instead of naming an existing one (#25). Mutually exclusive with ` + "`" + `studio_id` + "`" + `: a
+  change proposes a value, not two. Sending both is rejected rather than silently preferring one.
+  """
+  proposed_studio: StudioProposalInput
   performers: [PerformerAppearanceInput!]
+  """
+  Performers to CREATE as part of this edit (#25), for names that do not resolve to an existing
+  performer. Additive with ` + "`" + `performers` + "`" + `, because unlike a studio a scene may legitimately name several
+  performers and only some of them are new.
+  """
+  proposed_performers: [PerformerProposalInput!]
   tag_ids: [ID!]
+  """
+  Tags to CREATE as part of this edit (#25). Additive with ` + "`" + `tag_ids` + "`" + `, for the same reason.
+  """
+  proposed_tags: [TagProposalInput!]
   image_ids: [ID!]
   duration: Int
   director: String
@@ -47356,6 +47427,57 @@ func (ec *executionContext) unmarshalInputPerformerEditOptionsInput(ctx context.
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputPerformerProposalInput(ctx context.Context, obj any) (PerformerProposalInput, error) {
+	var it PerformerProposalInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "aliases", "urls", "gender"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "aliases":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("aliases"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Aliases = data
+		case "urls":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("urls"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Urls = data
+		case "gender":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("gender"))
+			data, err := ec.unmarshalOGenderEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐGenderEnum(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Gender = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputPerformerQueryInput(ctx context.Context, obj any) (PerformerQueryInput, error) {
 	var it PerformerQueryInput
 	if obj == nil {
@@ -48435,7 +48557,7 @@ func (ec *executionContext) unmarshalInputSceneEditDetailsInput(ctx context.Cont
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"title", "details", "urls", "date", "production_date", "studio_id", "performers", "tag_ids", "image_ids", "duration", "director", "code", "fingerprints", "draft_id"}
+	fieldsInOrder := [...]string{"title", "details", "urls", "date", "production_date", "studio_id", "proposed_studio", "performers", "proposed_performers", "tag_ids", "proposed_tags", "image_ids", "duration", "director", "code", "fingerprints", "draft_id"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -48484,6 +48606,13 @@ func (ec *executionContext) unmarshalInputSceneEditDetailsInput(ctx context.Cont
 				return it, err
 			}
 			it.StudioID = data
+		case "proposed_studio":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("proposed_studio"))
+			data, err := ec.unmarshalOStudioProposalInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐStudioProposalInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ProposedStudio = data
 		case "performers":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("performers"))
 			data, err := ec.unmarshalOPerformerAppearanceInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerAppearanceInputᚄ(ctx, v)
@@ -48491,6 +48620,13 @@ func (ec *executionContext) unmarshalInputSceneEditDetailsInput(ctx context.Cont
 				return it, err
 			}
 			it.Performers = data
+		case "proposed_performers":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("proposed_performers"))
+			data, err := ec.unmarshalOPerformerProposalInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerProposalInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ProposedPerformers = data
 		case "tag_ids":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tag_ids"))
 			data, err := ec.unmarshalOID2ᚕgithubᚗcomᚋgofrsᚋuuidᚐUUIDᚄ(ctx, v)
@@ -48498,6 +48634,13 @@ func (ec *executionContext) unmarshalInputSceneEditDetailsInput(ctx context.Cont
 				return it, err
 			}
 			it.TagIds = data
+		case "proposed_tags":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("proposed_tags"))
+			data, err := ec.unmarshalOTagProposalInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTagProposalInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ProposedTags = data
 		case "image_ids":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("image_ids"))
 			data, err := ec.unmarshalOID2ᚕgithubᚗcomᚋgofrsᚋuuidᚐUUIDᚄ(ctx, v)
@@ -49415,6 +49558,43 @@ func (ec *executionContext) unmarshalInputStudioEditInput(ctx context.Context, o
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputStudioProposalInput(ctx context.Context, obj any) (StudioProposalInput, error) {
+	var it StudioProposalInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "urls"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "urls":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("urls"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Urls = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputStudioQueryInput(ctx context.Context, obj any) (StudioQueryInput, error) {
 	var it StudioQueryInput
 	if obj == nil {
@@ -49875,6 +50055,43 @@ func (ec *executionContext) unmarshalInputTagEditInput(ctx context.Context, obj 
 				return it, err
 			}
 			it.Details = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputTagProposalInput(ctx context.Context, obj any) (TagProposalInput, error) {
+	var it TagProposalInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = data
 		}
 	}
 	return it, nil
@@ -67947,6 +68164,11 @@ func (ec *executionContext) unmarshalNPerformerEditInput2githubᚗcomᚋstashapp
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNPerformerProposalInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerProposalInput(ctx context.Context, v any) (PerformerProposalInput, error) {
+	res, err := ec.unmarshalInputPerformerProposalInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNPerformerQueryInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerQueryInput(ctx context.Context, v any) (PerformerQueryInput, error) {
 	res, err := ec.unmarshalInputPerformerQueryInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -68752,6 +68974,11 @@ func (ec *executionContext) unmarshalNTagGroupEnum2githubᚗcomᚋstashappᚋsta
 
 func (ec *executionContext) marshalNTagGroupEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTagGroupEnum(ctx context.Context, sel ast.SelectionSet, v TagGroupEnum) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) unmarshalNTagProposalInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTagProposalInput(ctx context.Context, v any) (TagProposalInput, error) {
+	res, err := ec.unmarshalInputTagProposalInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNTagQueryInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTagQueryInput(ctx context.Context, v any) (TagQueryInput, error) {
@@ -70284,6 +70511,23 @@ func (ec *executionContext) unmarshalOPerformerEditOptionsInput2ᚖgithubᚗcom�
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalOPerformerProposalInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerProposalInputᚄ(ctx context.Context, v any) ([]PerformerProposalInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]PerformerProposalInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPerformerProposalInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerProposalInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
 func (ec *executionContext) unmarshalOPerformerScenesInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐPerformerScenesInput(ctx context.Context, v any) (*PerformerScenesInput, error) {
 	if v == nil {
 		return nil, nil
@@ -70501,6 +70745,14 @@ func (ec *executionContext) unmarshalOStudioEditDetailsInput2ᚖgithubᚗcomᚋs
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalOStudioProposalInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐStudioProposalInput(ctx context.Context, v any) (*StudioProposalInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputStudioProposalInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalOStudioQueryInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐStudioQueryInput(ctx context.Context, v any) (*StudioQueryInput, error) {
 	if v == nil {
 		return nil, nil
@@ -70564,6 +70816,23 @@ func (ec *executionContext) marshalOTagGroupEnum2ᚖgithubᚗcomᚋstashappᚋst
 		return graphql.Null
 	}
 	return v
+}
+
+func (ec *executionContext) unmarshalOTagProposalInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTagProposalInputᚄ(ctx context.Context, v any) ([]TagProposalInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]TagProposalInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNTagProposalInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTagProposalInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalOTargetTypeEnum2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTargetTypeEnum(ctx context.Context, v any) (*TargetTypeEnum, error) {
