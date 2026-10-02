@@ -14,10 +14,21 @@ import (
 )
 
 func (s *Performer) Query(ctx context.Context, input models.PerformerQueryInput) ([]models.Performer, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE, and `public_access` is what makes it reachable: every `@hasRole(READ)`
+	// query gets here with no user in context, and `GetCurrentUser` returns nil. Confirmed by probing the
+	// live instance, which panicked on an anonymous `queryPerformers` and named this line.
+	//
+	// `uuid.Nil`, AND DELIBERATELY NOT A REFUSAL -- unlike `findDrafts`. This is PUBLIC METADATA that happens
+	// to personalise: the ID narrows to "edits and favorites that are MINE", and an anonymous visitor has
+	// neither, so the zero UUID matches nothing and the public performer list comes back complete. Refusing
+	// would break the browsing public_access exists to enable.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, false)
+	query := s.buildPerformerQuery(psql, input, userID, false)
 
 	// Apply sort
 	query = s.applyPerformerSort(query, input)
@@ -47,10 +58,21 @@ func (s *Performer) Query(ctx context.Context, input models.PerformerQueryInput)
 }
 
 func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryInput) (int, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE, and `public_access` is what makes it reachable: every `@hasRole(READ)`
+	// query gets here with no user in context, and `GetCurrentUser` returns nil. Confirmed by probing the
+	// live instance, which panicked on an anonymous `queryPerformers` and named this line.
+	//
+	// `uuid.Nil`, AND DELIBERATELY NOT A REFUSAL -- unlike `findDrafts`. This is PUBLIC METADATA that happens
+	// to personalise: the ID narrows to "edits and favorites that are MINE", and an anonymous visitor has
+	// neither, so the zero UUID matches nothing and the public performer list comes back complete. Refusing
+	// would break the browsing public_access exists to enable.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, true)
+	query := s.buildPerformerQuery(psql, input, userID, true)
 
 	return queryhelper.ExecuteCount(ctx, query, s.queries.DB(), "QueryPerformersCount")
 }

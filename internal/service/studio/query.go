@@ -14,12 +14,22 @@ import (
 )
 
 func (s *Studio) Query(ctx context.Context, input models.StudioQueryInput) (*models.QueryStudiosResultType, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE, and `public_access` is what makes it reachable: every `@hasRole(READ)`
+	// query gets here with no user in context, and `GetCurrentUser` returns nil. Confirmed by probing the
+	// live instance, which panicked on an anonymous `queryStudios` and named this line.
+	//
+	// `uuid.Nil`, and deliberately not a refusal -- the same reasoning as in `performer.Query`: this is public
+	// metadata that personalises, not per-account data. An anonymous visitor owns no favorites and no edits, so
+	// the zero UUID matches nothing and the studio list is complete.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
 	// Build data query
-	query := s.buildStudioQuery(psql, input, user.ID, false)
+	query := s.buildStudioQuery(psql, input, userID, false)
 
 	// Apply sort
 	query = queryhelper.ApplySortParams(query, "studios", input.Sort, input.Direction, "name", "ASC")
@@ -28,7 +38,7 @@ func (s *Studio) Query(ctx context.Context, input models.StudioQueryInput) (*mod
 	query = queryhelper.ApplyPagination(query, input.Page, input.PerPage)
 
 	// Get count
-	countQuery := s.buildStudioQuery(psql, input, user.ID, true)
+	countQuery := s.buildStudioQuery(psql, input, userID, true)
 	count, err := queryhelper.ExecuteCount(ctx, countQuery, s.queries.DB(), "QueryStudiosCount")
 	if err != nil {
 		return nil, err

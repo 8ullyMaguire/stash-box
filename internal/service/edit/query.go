@@ -16,10 +16,21 @@ import (
 )
 
 func (s *Edit) QueryCount(ctx context.Context, filter models.EditQueryInput) (int, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE, and the same shape as `scene.QueryForPerformer`: with `public_access` on,
+	// every `@hasRole(READ)` query reaches here with no user in context, and `GetCurrentUser` returns nil.
+	// Confirmed against the live instance, whose stack named this line.
+	//
+	// `uuid.Nil` is the truthful answer rather than a placeholder. The ID is used only to ask "what can THIS
+	// user see" -- their votes, their submissions, their favourites -- and an anonymous visitor has none of
+	// those, so the zero UUID matches nothing, which is correct. It cannot accidentally hide a row either
+	// way: `edits.user_id` is `uuid not null`, so `!= uuid.Nil` excludes nothing that exists.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildEditQuery(psql, filter, user.ID, true)
+	query, err := s.buildEditQuery(psql, filter, userID, true)
 	if err != nil {
 		return 0, err
 	}
@@ -28,10 +39,21 @@ func (s *Edit) QueryCount(ctx context.Context, filter models.EditQueryInput) (in
 }
 
 func (s *Edit) QueryEdits(ctx context.Context, filter models.EditQueryInput) ([]models.Edit, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE, and the same shape as `scene.QueryForPerformer`: with `public_access` on,
+	// every `@hasRole(READ)` query reaches here with no user in context, and `GetCurrentUser` returns nil.
+	// Confirmed against the live instance, whose stack named this line.
+	//
+	// `uuid.Nil` is the truthful answer rather than a placeholder. The ID is used only to ask "what can THIS
+	// user see" -- their votes, their submissions, their favourites -- and an anonymous visitor has none of
+	// those, so the zero UUID matches nothing, which is correct. It cannot accidentally hide a row either
+	// way: `edits.user_id` is `uuid not null`, so `!= uuid.Nil` excludes nothing that exists.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildEditQuery(psql, filter, user.ID, false)
+	query, err := s.buildEditQuery(psql, filter, userID, false)
 	if err != nil {
 		return nil, err
 	}
