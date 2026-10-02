@@ -268,6 +268,19 @@ type EditCommentInput struct {
 	Comment string    `json:"comment"`
 }
 
+type EditDiffLine struct {
+	// The field name, as the API spells it.
+	Field string `json:"field"`
+	// Which way it moved: added, removed, or changed.
+	Direction EditChangeDirection `json:"direction"`
+	// The value the edit was written against. Empty when there was none.
+	OldValue string `json:"old_value"`
+	// The value the edit proposes. Empty when the edit clears the field.
+	NewValue string `json:"new_value"`
+	// This change as a sentence a person can read.
+	Description string `json:"description"`
+}
+
 type EditInput struct {
 	// Not required for create type
 	ID        *uuid.UUID    `json:"id,omitempty"`
@@ -306,6 +319,35 @@ type EditQueryInput struct {
 	PerPage              int               `json:"per_page"`
 	Direction            SortDirectionEnum `json:"direction"`
 	Sort                 EditSortEnum      `json:"sort"`
+}
+
+type EditRebaseProposal struct {
+	// False when the edit must not be rebased, with a reason a person can read.
+	Applicable bool `json:"applicable"`
+	// Why, in one sentence. Populated on the refusal as well as the offer.
+	Reason string `json:"reason"`
+	// The fields a rebase would carry over, sorted. Empty when not applicable.
+	Fields []string `json:"fields"`
+}
+
+type EditStaleField struct {
+	// The field name.
+	Field string `json:"field"`
+	// What the edit was written against.
+	Original string `json:"original"`
+	// What the edit proposes.
+	Proposed string `json:"proposed"`
+	// What the entity holds now: the third side that makes the conflict visible.
+	Current string `json:"current"`
+	// This field as a sentence.
+	Description string `json:"description"`
+}
+
+type EditStaleness struct {
+	// True when at least one field has moved.
+	Stale bool `json:"stale"`
+	// The specific conflicts, sorted by field name.
+	Fields []EditStaleField `json:"fields"`
 }
 
 type EditVoteInput struct {
@@ -2370,6 +2412,66 @@ func (e *DateAccuracyEnum) UnmarshalJSON(b []byte) error {
 }
 
 func (e DateAccuracyEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type EditChangeDirection string
+
+const (
+	// The edit introduces a value where there was none.
+	EditChangeDirectionAdded EditChangeDirection = "added"
+	// The edit clears a value that was set.
+	EditChangeDirectionRemoved EditChangeDirection = "removed"
+	// The edit replaces one value with a different one.
+	EditChangeDirectionChanged EditChangeDirection = "changed"
+)
+
+var AllEditChangeDirection = []EditChangeDirection{
+	EditChangeDirectionAdded,
+	EditChangeDirectionRemoved,
+	EditChangeDirectionChanged,
+}
+
+func (e EditChangeDirection) IsValid() bool {
+	switch e {
+	case EditChangeDirectionAdded, EditChangeDirectionRemoved, EditChangeDirectionChanged:
+		return true
+	}
+	return false
+}
+
+func (e EditChangeDirection) String() string {
+	return string(e)
+}
+
+func (e *EditChangeDirection) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = EditChangeDirection(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid EditChangeDirection", str)
+	}
+	return nil
+}
+
+func (e EditChangeDirection) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *EditChangeDirection) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e EditChangeDirection) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/service/edit"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
@@ -241,4 +244,181 @@ func (r *editResolver) Updatable(ctx context.Context, obj *models.Edit) (bool, e
 	}
 
 	return true, nil
+}
+
+// ---------------------------------------------------------------- edit diff, staleness, rebase
+
+// Diff reports what the edit changes, one line per field.
+//
+// Read from the edit's own recorded values, so it cannot disagree with the edit the votes were
+// cast on. An edit whose payload cannot be read yields no lines rather than an error: a diff is
+// supplementary, and failing the whole query over it would be worse than an empty one.
+func (r *editResolver) Diff(ctx context.Context, obj *models.Edit) ([]models.EditDiffLine, error) {
+	summary, err := edit.SummariseEdit(obj)
+	if err != nil {
+		return []models.EditDiffLine{}, nil
+	}
+
+	describes := summary.Describes()
+	// Describes is index-aligned with Changes -- it is built by one pass over the same slice -- so
+	// the pairing by index is safe. Guarded anyway, because an out-of-range panic on a read path is
+	// a crash in someone's face for a cosmetic field.
+	out := make([]models.EditDiffLine, 0, len(summary.Changes))
+	for i, c := range summary.Changes {
+		line := models.EditDiffLine{
+			Field:     c.Field,
+			Direction: directionEnum(c.Direction),
+			OldValue:  c.Old,
+			NewValue:  c.New,
+		}
+		if i < len(describes) {
+			line.Description = describes[i]
+		}
+		out = append(out, line)
+	}
+	return out, nil
+}
+
+// Stale reports whether the edit is still true of the entity it targets.
+//
+// NULL rather than false when the current state cannot be established -- a deleted target, a
+// create with no target, or an unreadable payload. `false` would be a claim that the edit is
+// still valid, and the one thing this resolver must not do is make that claim without evidence.
+func (r *editResolver) Stale(ctx context.Context, obj *models.Edit) (*models.EditStaleness, error) {
+	current, ok, err := r.currentTargetJSON(ctx, obj)
+	if err != nil {
+		return nil, nil
+	}
+	if !ok {
+		return nil, nil
+	}
+
+	stale, err := edit.AnalyseStaleness(obj, current)
+	if err != nil {
+		return nil, nil
+	}
+
+	out := &models.EditStaleness{
+		Stale:  stale.Stale,
+		Fields: make([]models.EditStaleField, 0, len(stale.Fields)),
+	}
+	for _, f := range stale.Fields {
+		out.Fields = append(out.Fields, models.EditStaleField{
+			Field:       f.Field,
+			Original:    f.Original,
+			Proposed:    f.Proposed,
+			Current:     f.Current,
+			Description: describeStale(f),
+		})
+	}
+	return out, nil
+}
+
+// Rebase reports whether the edit may be carried onto the entity's current values.
+//
+// A PROPOSAL. Nothing here performs a rebase, and the refusal carries the field names so a person
+// can resolve the conflict themselves rather than being told only that a conflict exists.
+func (r *editResolver) Rebase(ctx context.Context, obj *models.Edit) (*models.EditRebaseProposal, error) {
+	current, ok, err := r.currentTargetJSON(ctx, obj)
+	if err != nil || !ok {
+		return nil, nil
+	}
+
+	// A PENDING edit has no applied change behind it -- that is what pending means -- so there is
+	// nothing that could conflict, and the overlap check has no input.
+	//
+	// I first wrote this to pass "*" for a MERGE or DESTROY, on the theory that those touch
+	// everything. That was wrong twice over: a pending merge has also applied nothing, and "*" is
+	// not a field name, so `Overlaps` -- which compares exact names -- would have found NO overlap
+	// and granted the rebase it was meant to refuse. A wildcard that no code honours is worse than
+	// no wildcard, because it looks like a safeguard.
+	//
+	// The honest input is the empty list, and the refusal this surface cannot express is the one
+	// that needs a real applied-change record. `ProposeRebase` takes `appliedFields` for exactly
+	// that, and until a caller has one, an empty list is the truthful value rather than a fiction.
+	prop, perr := edit.ProposeRebase(obj, current, nil)
+	if perr != nil {
+		return nil, nil
+	}
+
+	out := &models.EditRebaseProposal{
+		Applicable: prop.Applicable,
+		Reason:     prop.Reason,
+		Fields:     prop.Fields,
+	}
+	if out.Fields == nil {
+		out.Fields = []string{}
+	}
+	return out, nil
+}
+
+// currentTargetJSON reads the live entity in the same field names the edit payload uses.
+//
+// Returns ok=false when there is no meaningful current state: a CREATE has no target, and an
+// APPLIED or CLOSED edit is no longer a candidate for staleness at all. Both are "not applicable",
+// which is different from "current and unchanged".
+func (r *editResolver) currentTargetJSON(ctx context.Context, obj *models.Edit) ([]byte, bool, error) {
+	var status models.VoteStatusEnum
+	utils.ResolveEnumString(obj.Status, &status)
+	if status != models.VoteStatusEnumPending {
+		// Applied, rejected or closed: the entity it described is history.
+		return nil, false, nil
+	}
+
+	target, err := r.services.Edit().GetEditTarget(ctx, obj.ID)
+	if err != nil || target == nil {
+		return nil, false, err
+	}
+
+	// The payload struct, not the live model: its JSON tags are the field names the edit recorded,
+	// which is the whole basis of the comparison. Marshalling the live Performer directly would
+	// work for scalars but the relationship fields have different shapes.
+	payload := payloadForTarget(target)
+	if payload == nil {
+		return nil, false, nil
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, false, err
+	}
+	return raw, true, nil
+}
+
+// payloadForTarget converts a live entity into the edit payload shape.
+func payloadForTarget(target models.EditTarget) any {
+	switch t := target.(type) {
+	case *models.Performer:
+		return livePerformerToEditPayload(t)
+	case *models.Scene:
+		return liveSceneToEditPayload(t)
+	case *models.Studio:
+		return liveStudioToEditPayload(t)
+	case *models.Tag:
+		return liveTagToEditPayload(t)
+	}
+	return nil
+}
+
+// directionEnum maps the service's direction onto the schema enum.
+func directionEnum(d edit.ChangeDirection) models.EditChangeDirection {
+	switch d {
+	case edit.DirectionAdded:
+		return models.EditChangeDirectionAdded
+	case edit.DirectionRemoved:
+		return models.EditChangeDirectionRemoved
+	default:
+		return models.EditChangeDirectionChanged
+	}
+}
+
+// describeStale renders one conflict as a sentence a person can read.
+func describeStale(f edit.StaleField) string {
+	if f.Proposed == "" {
+		return fmt.Sprintf("cleared %s, which now holds %q", f.Field, f.Current)
+	}
+	if f.Current == "" {
+		return fmt.Sprintf("set %s to %q, which the entity no longer has", f.Field, f.Proposed)
+	}
+	return fmt.Sprintf("changed %s from %q to %q, but the edit proposes %q",
+		f.Field, f.Original, f.Current, f.Proposed)
 }

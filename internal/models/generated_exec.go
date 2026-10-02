@@ -181,6 +181,7 @@ type ComplexityRoot struct {
 		Created      func(childComplexity int) int
 		Destructive  func(childComplexity int) int
 		Details      func(childComplexity int) int
+		Diff         func(childComplexity int) int
 		Expires      func(childComplexity int) int
 		ID           func(childComplexity int) int
 		MergeSources func(childComplexity int) int
@@ -188,6 +189,8 @@ type ComplexityRoot struct {
 		Operation    func(childComplexity int) int
 		Options      func(childComplexity int) int
 		Passing      func(childComplexity int) int
+		Rebase       func(childComplexity int) int
+		Stale        func(childComplexity int) int
 		Status       func(childComplexity int) int
 		Target       func(childComplexity int) int
 		TargetType   func(childComplexity int) int
@@ -207,6 +210,33 @@ type ComplexityRoot struct {
 		ID      func(childComplexity int) int
 		Updated func(childComplexity int) int
 		User    func(childComplexity int) int
+	}
+
+	EditDiffLine struct {
+		Description func(childComplexity int) int
+		Direction   func(childComplexity int) int
+		Field       func(childComplexity int) int
+		NewValue    func(childComplexity int) int
+		OldValue    func(childComplexity int) int
+	}
+
+	EditRebaseProposal struct {
+		Applicable func(childComplexity int) int
+		Fields     func(childComplexity int) int
+		Reason     func(childComplexity int) int
+	}
+
+	EditStaleField struct {
+		Current     func(childComplexity int) int
+		Description func(childComplexity int) int
+		Field       func(childComplexity int) int
+		Original    func(childComplexity int) int
+		Proposed    func(childComplexity int) int
+	}
+
+	EditStaleness struct {
+		Fields func(childComplexity int) int
+		Stale  func(childComplexity int) int
 	}
 
 	EditVote struct {
@@ -1225,6 +1255,9 @@ type EditResolver interface {
 	Comments(ctx context.Context, obj *Edit) ([]EditComment, error)
 	Votes(ctx context.Context, obj *Edit) ([]EditVote, error)
 
+	Diff(ctx context.Context, obj *Edit) ([]EditDiffLine, error)
+	Stale(ctx context.Context, obj *Edit) (*EditStaleness, error)
+	Rebase(ctx context.Context, obj *Edit) (*EditRebaseProposal, error)
 	Destructive(ctx context.Context, obj *Edit) (bool, error)
 	Status(ctx context.Context, obj *Edit) (VoteStatusEnum, error)
 
@@ -1990,6 +2023,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Edit.Details(childComplexity), true
+	case "Edit.diff":
+		if e.ComplexityRoot.Edit.Diff == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Edit.Diff(childComplexity), true
 	case "Edit.expires":
 		if e.ComplexityRoot.Edit.Expires == nil {
 			break
@@ -2032,6 +2071,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Edit.Passing(childComplexity), true
+	case "Edit.rebase":
+		if e.ComplexityRoot.Edit.Rebase == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Edit.Rebase(childComplexity), true
+	case "Edit.stale":
+		if e.ComplexityRoot.Edit.Stale == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Edit.Stale(childComplexity), true
 	case "Edit.status":
 		if e.ComplexityRoot.Edit.Status == nil {
 			break
@@ -2129,6 +2180,100 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.EditComment.User(childComplexity), true
+
+	case "EditDiffLine.description":
+		if e.ComplexityRoot.EditDiffLine.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditDiffLine.Description(childComplexity), true
+	case "EditDiffLine.direction":
+		if e.ComplexityRoot.EditDiffLine.Direction == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditDiffLine.Direction(childComplexity), true
+	case "EditDiffLine.field":
+		if e.ComplexityRoot.EditDiffLine.Field == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditDiffLine.Field(childComplexity), true
+	case "EditDiffLine.new_value":
+		if e.ComplexityRoot.EditDiffLine.NewValue == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditDiffLine.NewValue(childComplexity), true
+	case "EditDiffLine.old_value":
+		if e.ComplexityRoot.EditDiffLine.OldValue == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditDiffLine.OldValue(childComplexity), true
+
+	case "EditRebaseProposal.applicable":
+		if e.ComplexityRoot.EditRebaseProposal.Applicable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditRebaseProposal.Applicable(childComplexity), true
+	case "EditRebaseProposal.fields":
+		if e.ComplexityRoot.EditRebaseProposal.Fields == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditRebaseProposal.Fields(childComplexity), true
+	case "EditRebaseProposal.reason":
+		if e.ComplexityRoot.EditRebaseProposal.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditRebaseProposal.Reason(childComplexity), true
+
+	case "EditStaleField.current":
+		if e.ComplexityRoot.EditStaleField.Current == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleField.Current(childComplexity), true
+	case "EditStaleField.description":
+		if e.ComplexityRoot.EditStaleField.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleField.Description(childComplexity), true
+	case "EditStaleField.field":
+		if e.ComplexityRoot.EditStaleField.Field == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleField.Field(childComplexity), true
+	case "EditStaleField.original":
+		if e.ComplexityRoot.EditStaleField.Original == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleField.Original(childComplexity), true
+	case "EditStaleField.proposed":
+		if e.ComplexityRoot.EditStaleField.Proposed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleField.Proposed(childComplexity), true
+
+	case "EditStaleness.fields":
+		if e.ComplexityRoot.EditStaleness.Fields == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleness.Fields(childComplexity), true
+	case "EditStaleness.stale":
+		if e.ComplexityRoot.EditStaleness.Stale == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EditStaleness.Stale(childComplexity), true
 
 	case "EditVote.date":
 		if e.ComplexityRoot.EditVote.Date == nil {
@@ -7915,6 +8060,61 @@ enum TargetTypeEnum {
 
 union EditTarget = Performer | Scene | Studio | Tag
 
+# A single field-level change this edit makes.
+type EditDiffLine {
+  "The field name, as the API spells it."
+  field: String!
+  "Which way it moved: added, removed, or changed."
+  direction: EditChangeDirection!
+  "The value the edit was written against. Empty when there was none."
+  old_value: String!
+  "The value the edit proposes. Empty when the edit clears the field."
+  new_value: String!
+  "This change as a sentence a person can read."
+  description: String!
+}
+
+# Which way a field moved.
+enum EditChangeDirection {
+  "The edit introduces a value where there was none."
+  added
+  "The edit clears a value that was set."
+  removed
+  "The edit replaces one value with a different one."
+  changed
+}
+
+# One field whose value the entity has changed since the edit was written.
+type EditStaleField {
+  "The field name."
+  field: String!
+  "What the edit was written against."
+  original: String!
+  "What the edit proposes."
+  proposed: String!
+  "What the entity holds now: the third side that makes the conflict visible."
+  current: String!
+  "This field as a sentence."
+  description: String!
+}
+
+# Whether an edit is still true of the entity it targets.
+type EditStaleness {
+  "True when at least one field has moved."
+  stale: Boolean!
+  "The specific conflicts, sorted by field name."
+  fields: [EditStaleField!]!
+}
+
+# Whether an edit may be rebased onto the entity's current values.
+type EditRebaseProposal {
+  "False when the edit must not be rebased, with a reason a person can read."
+  applicable: Boolean!
+  "Why, in one sentence. Populated on the refusal as well as the offer."
+  reason: String!
+  "The fields a rebase would carry over, sorted. Empty when not applicable."
+  fields: [String!]!
+}
 type Edit {
     id: ID!
     user: User
@@ -7934,6 +8134,33 @@ type Edit {
     votes: [EditVote!]!
     """ = Accepted - Rejected"""
     vote_count: Int!
+    """
+    What this edit changes, in plain language, one line per field.
+    
+    Read from the edit's own recorded old/new values rather than recomputed by replaying the
+    edit, so it cannot disagree with the edit the votes were cast on.
+    """
+    diff: [EditDiffLine!]!
+    """
+    Whether the edit is still TRUE of the entity it targets.
+    
+    An edit records what the entity looked like when it was written. If the entity has moved
+    since, the edit is correct about a value that has since changed -- and applying it silently
+    reverts that change while every layer reports success.
+    
+    Null when this edit cannot go stale, or when the entity's current state could not be read.
+    Null is not ` + "`" + `false` + "`" + `: ` + "`" + `false` + "`" + ` means checked, and still valid.
+    """
+    stale: EditStaleness
+    """
+    Whether this edit can be carried onto the entity's current values.
+    
+    A PROPOSAL, never a rebase that has been performed. An edit whose fields overlap an applied
+    change is refused even when the values happen to agree, because agreement now is not a
+    guarantee after the next apply -- so ` + "`" + `applicable: false` + "`" + ` carries a reason naming the field,
+    and the three-way detail for a person to resolve.
+    """
+    rebase: EditRebaseProposal
     """Is the edit considered destructive."""
     destructive: Boolean!
     status: VoteStatusEnum!
@@ -11756,6 +11983,12 @@ func (ec *executionContext) childFields_Edit(ctx context.Context, field graphql.
 		return ec.fieldContext_Edit_votes(ctx, field)
 	case "vote_count":
 		return ec.fieldContext_Edit_vote_count(ctx, field)
+	case "diff":
+		return ec.fieldContext_Edit_diff(ctx, field)
+	case "stale":
+		return ec.fieldContext_Edit_stale(ctx, field)
+	case "rebase":
+		return ec.fieldContext_Edit_rebase(ctx, field)
 	case "destructive":
 		return ec.fieldContext_Edit_destructive(ctx, field)
 	case "status":
@@ -11798,6 +12031,60 @@ func (ec *executionContext) childFields_EditComment(ctx context.Context, field g
 		return ec.fieldContext_EditComment_edit(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type EditComment", field.Name)
+}
+
+func (ec *executionContext) childFields_EditDiffLine(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "field":
+		return ec.fieldContext_EditDiffLine_field(ctx, field)
+	case "direction":
+		return ec.fieldContext_EditDiffLine_direction(ctx, field)
+	case "old_value":
+		return ec.fieldContext_EditDiffLine_old_value(ctx, field)
+	case "new_value":
+		return ec.fieldContext_EditDiffLine_new_value(ctx, field)
+	case "description":
+		return ec.fieldContext_EditDiffLine_description(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EditDiffLine", field.Name)
+}
+
+func (ec *executionContext) childFields_EditRebaseProposal(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "applicable":
+		return ec.fieldContext_EditRebaseProposal_applicable(ctx, field)
+	case "reason":
+		return ec.fieldContext_EditRebaseProposal_reason(ctx, field)
+	case "fields":
+		return ec.fieldContext_EditRebaseProposal_fields(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EditRebaseProposal", field.Name)
+}
+
+func (ec *executionContext) childFields_EditStaleField(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "field":
+		return ec.fieldContext_EditStaleField_field(ctx, field)
+	case "original":
+		return ec.fieldContext_EditStaleField_original(ctx, field)
+	case "proposed":
+		return ec.fieldContext_EditStaleField_proposed(ctx, field)
+	case "current":
+		return ec.fieldContext_EditStaleField_current(ctx, field)
+	case "description":
+		return ec.fieldContext_EditStaleField_description(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EditStaleField", field.Name)
+}
+
+func (ec *executionContext) childFields_EditStaleness(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "stale":
+		return ec.fieldContext_EditStaleness_stale(ctx, field)
+	case "fields":
+		return ec.fieldContext_EditStaleness_fields(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EditStaleness", field.Name)
 }
 
 func (ec *executionContext) childFields_EditVote(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -17266,6 +17553,102 @@ func (ec *executionContext) fieldContext_Edit_vote_count(_ context.Context, fiel
 	return graphql.NewScalarFieldContext("Edit", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
+func (ec *executionContext) _Edit_diff(ctx context.Context, field graphql.CollectedField, obj *Edit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Edit_diff(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Edit().Diff(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []EditDiffLine) graphql.Marshaler {
+			return ec.marshalNEditDiffLine2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditDiffLineᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Edit_diff(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Edit",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EditDiffLine(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Edit_stale(ctx context.Context, field graphql.CollectedField, obj *Edit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Edit_stale(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Edit().Stale(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *EditStaleness) graphql.Marshaler {
+			return ec.marshalOEditStaleness2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditStaleness(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Edit_stale(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Edit",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EditStaleness(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Edit_rebase(ctx context.Context, field graphql.CollectedField, obj *Edit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Edit_rebase(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Edit().Rebase(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *EditRebaseProposal) graphql.Marshaler {
+			return ec.marshalOEditRebaseProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditRebaseProposal(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Edit_rebase(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Edit",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EditRebaseProposal(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Edit_destructive(ctx context.Context, field graphql.CollectedField, obj *Edit) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17670,6 +18053,360 @@ func (ec *executionContext) fieldContext_EditComment_edit(_ context.Context, fie
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Edit(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _EditDiffLine_field(ctx context.Context, field graphql.CollectedField, obj *EditDiffLine) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditDiffLine_field(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Field, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditDiffLine_field(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditDiffLine", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditDiffLine_direction(ctx context.Context, field graphql.CollectedField, obj *EditDiffLine) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditDiffLine_direction(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Direction, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v EditChangeDirection) graphql.Marshaler {
+			return ec.marshalNEditChangeDirection2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditChangeDirection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditDiffLine_direction(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditDiffLine", field, false, false, errors.New("field of type EditChangeDirection does not have child fields"))
+}
+
+func (ec *executionContext) _EditDiffLine_old_value(ctx context.Context, field graphql.CollectedField, obj *EditDiffLine) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditDiffLine_old_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OldValue, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditDiffLine_old_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditDiffLine", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditDiffLine_new_value(ctx context.Context, field graphql.CollectedField, obj *EditDiffLine) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditDiffLine_new_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.NewValue, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditDiffLine_new_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditDiffLine", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditDiffLine_description(ctx context.Context, field graphql.CollectedField, obj *EditDiffLine) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditDiffLine_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditDiffLine_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditDiffLine", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditRebaseProposal_applicable(ctx context.Context, field graphql.CollectedField, obj *EditRebaseProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditRebaseProposal_applicable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Applicable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditRebaseProposal_applicable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditRebaseProposal", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _EditRebaseProposal_reason(ctx context.Context, field graphql.CollectedField, obj *EditRebaseProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditRebaseProposal_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditRebaseProposal_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditRebaseProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditRebaseProposal_fields(ctx context.Context, field graphql.CollectedField, obj *EditRebaseProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditRebaseProposal_fields(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Fields, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditRebaseProposal_fields(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditRebaseProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleField_field(ctx context.Context, field graphql.CollectedField, obj *EditStaleField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleField_field(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Field, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleField_field(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditStaleField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleField_original(ctx context.Context, field graphql.CollectedField, obj *EditStaleField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleField_original(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Original, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleField_original(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditStaleField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleField_proposed(ctx context.Context, field graphql.CollectedField, obj *EditStaleField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleField_proposed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Proposed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleField_proposed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditStaleField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleField_current(ctx context.Context, field graphql.CollectedField, obj *EditStaleField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleField_current(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Current, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleField_current(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditStaleField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleField_description(ctx context.Context, field graphql.CollectedField, obj *EditStaleField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleField_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleField_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditStaleField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleness_stale(ctx context.Context, field graphql.CollectedField, obj *EditStaleness) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleness_stale(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Stale, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleness_stale(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EditStaleness", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _EditStaleness_fields(ctx context.Context, field graphql.CollectedField, obj *EditStaleness) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EditStaleness_fields(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Fields, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []EditStaleField) graphql.Marshaler {
+			return ec.marshalNEditStaleField2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditStaleFieldᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EditStaleness_fields(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "EditStaleness",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EditStaleField(ctx, field)
 		},
 	}
 	return fc, nil
@@ -50666,6 +51403,120 @@ func (ec *executionContext) _Edit(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "diff":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Edit_diff(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "stale":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Edit_stale(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "rebase":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Edit_rebase(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "destructive":
 			field := field
 
@@ -51246,6 +52097,213 @@ func (ec *executionContext) _EditComment(ctx context.Context, sel ast.SelectionS
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var editDiffLineImplementors = []string{"EditDiffLine"}
+
+func (ec *executionContext) _EditDiffLine(ctx context.Context, sel ast.SelectionSet, obj *EditDiffLine) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, editDiffLineImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EditDiffLine")
+		case "field":
+			out.Values[i] = ec._EditDiffLine_field(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "direction":
+			out.Values[i] = ec._EditDiffLine_direction(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "old_value":
+			out.Values[i] = ec._EditDiffLine_old_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "new_value":
+			out.Values[i] = ec._EditDiffLine_new_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._EditDiffLine_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var editRebaseProposalImplementors = []string{"EditRebaseProposal"}
+
+func (ec *executionContext) _EditRebaseProposal(ctx context.Context, sel ast.SelectionSet, obj *EditRebaseProposal) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, editRebaseProposalImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EditRebaseProposal")
+		case "applicable":
+			out.Values[i] = ec._EditRebaseProposal_applicable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._EditRebaseProposal_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fields":
+			out.Values[i] = ec._EditRebaseProposal_fields(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var editStaleFieldImplementors = []string{"EditStaleField"}
+
+func (ec *executionContext) _EditStaleField(ctx context.Context, sel ast.SelectionSet, obj *EditStaleField) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, editStaleFieldImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EditStaleField")
+		case "field":
+			out.Values[i] = ec._EditStaleField_field(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "original":
+			out.Values[i] = ec._EditStaleField_original(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "proposed":
+			out.Values[i] = ec._EditStaleField_proposed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "current":
+			out.Values[i] = ec._EditStaleField_current(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._EditStaleField_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var editStalenessImplementors = []string{"EditStaleness"}
+
+func (ec *executionContext) _EditStaleness(ctx context.Context, sel ast.SelectionSet, obj *EditStaleness) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, editStalenessImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EditStaleness")
+		case "stale":
+			out.Values[i] = ec._EditStaleness_stale(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fields":
+			out.Values[i] = ec._EditStaleness_fields(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -64470,6 +65528,16 @@ func (ec *executionContext) marshalNEdit2ᚖgithubᚗcomᚋstashappᚋstashᚑbo
 	return ec._Edit(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNEditChangeDirection2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditChangeDirection(ctx context.Context, v any) (EditChangeDirection, error) {
+	var res EditChangeDirection
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNEditChangeDirection2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditChangeDirection(ctx context.Context, sel ast.SelectionSet, v EditChangeDirection) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) marshalNEditComment2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditComment(ctx context.Context, sel ast.SelectionSet, v EditComment) graphql.Marshaler {
 	return ec._EditComment(ctx, sel, &v)
 }
@@ -64505,6 +65573,26 @@ func (ec *executionContext) unmarshalNEditCommentInput2githubᚗcomᚋstashapp�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNEditDiffLine2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditDiffLine(ctx context.Context, sel ast.SelectionSet, v EditDiffLine) graphql.Marshaler {
+	return ec._EditDiffLine(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNEditDiffLine2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditDiffLineᚄ(ctx context.Context, sel ast.SelectionSet, v []EditDiffLine) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEditDiffLine2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditDiffLine(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalNEditInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditInput(ctx context.Context, v any) (*EditInput, error) {
 	res, err := ec.unmarshalInputEditInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
@@ -64523,6 +65611,26 @@ func (ec *executionContext) unmarshalNEditSortEnum2githubᚗcomᚋstashappᚋsta
 
 func (ec *executionContext) marshalNEditSortEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditSortEnum(ctx context.Context, sel ast.SelectionSet, v EditSortEnum) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNEditStaleField2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditStaleField(ctx context.Context, sel ast.SelectionSet, v EditStaleField) graphql.Marshaler {
+	return ec._EditStaleField(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNEditStaleField2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditStaleFieldᚄ(ctx context.Context, sel ast.SelectionSet, v []EditStaleField) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEditStaleField2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditStaleField(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNEditTarget2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditTarget(ctx context.Context, sel ast.SelectionSet, v EditTarget) graphql.Marshaler {
@@ -67346,6 +68454,20 @@ func (ec *executionContext) marshalOEditDetails2githubᚗcomᚋstashappᚋstash�
 		return graphql.Null
 	}
 	return ec._EditDetails(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOEditRebaseProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditRebaseProposal(ctx context.Context, sel ast.SelectionSet, v *EditRebaseProposal) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._EditRebaseProposal(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOEditStaleness2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditStaleness(ctx context.Context, sel ast.SelectionSet, v *EditStaleness) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._EditStaleness(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOEditTarget2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEditTarget(ctx context.Context, sel ast.SelectionSet, v EditTarget) graphql.Marshaler {

@@ -58,6 +58,61 @@ enum TargetTypeEnum {
 
 union EditTarget = Performer | Scene | Studio | Tag
 
+# A single field-level change this edit makes.
+type EditDiffLine {
+  "The field name, as the API spells it."
+  field: String!
+  "Which way it moved: added, removed, or changed."
+  direction: EditChangeDirection!
+  "The value the edit was written against. Empty when there was none."
+  old_value: String!
+  "The value the edit proposes. Empty when the edit clears the field."
+  new_value: String!
+  "This change as a sentence a person can read."
+  description: String!
+}
+
+# Which way a field moved.
+enum EditChangeDirection {
+  "The edit introduces a value where there was none."
+  added
+  "The edit clears a value that was set."
+  removed
+  "The edit replaces one value with a different one."
+  changed
+}
+
+# One field whose value the entity has changed since the edit was written.
+type EditStaleField {
+  "The field name."
+  field: String!
+  "What the edit was written against."
+  original: String!
+  "What the edit proposes."
+  proposed: String!
+  "What the entity holds now: the third side that makes the conflict visible."
+  current: String!
+  "This field as a sentence."
+  description: String!
+}
+
+# Whether an edit is still true of the entity it targets.
+type EditStaleness {
+  "True when at least one field has moved."
+  stale: Boolean!
+  "The specific conflicts, sorted by field name."
+  fields: [EditStaleField!]!
+}
+
+# Whether an edit may be rebased onto the entity's current values.
+type EditRebaseProposal {
+  "False when the edit must not be rebased, with a reason a person can read."
+  applicable: Boolean!
+  "Why, in one sentence. Populated on the refusal as well as the offer."
+  reason: String!
+  "The fields a rebase would carry over, sorted. Empty when not applicable."
+  fields: [String!]!
+}
 type Edit {
     id: ID!
     user: User
@@ -77,6 +132,33 @@ type Edit {
     votes: [EditVote!]!
     """ = Accepted - Rejected"""
     vote_count: Int!
+    """
+    What this edit changes, in plain language, one line per field.
+    
+    Read from the edit's own recorded old/new values rather than recomputed by replaying the
+    edit, so it cannot disagree with the edit the votes were cast on.
+    """
+    diff: [EditDiffLine!]!
+    """
+    Whether the edit is still TRUE of the entity it targets.
+    
+    An edit records what the entity looked like when it was written. If the entity has moved
+    since, the edit is correct about a value that has since changed -- and applying it silently
+    reverts that change while every layer reports success.
+    
+    Null when this edit cannot go stale, or when the entity's current state could not be read.
+    Null is not `false`: `false` means checked, and still valid.
+    """
+    stale: EditStaleness
+    """
+    Whether this edit can be carried onto the entity's current values.
+    
+    A PROPOSAL, never a rebase that has been performed. An edit whose fields overlap an applied
+    change is refused even when the values happen to agree, because agreement now is not a
+    guarantee after the next apply -- so `applicable: false` carries a reason naming the field,
+    and the three-way detail for a person to resolve.
+    """
+    rebase: EditRebaseProposal
     """Is the edit considered destructive."""
     destructive: Boolean!
     status: VoteStatusEnum!
