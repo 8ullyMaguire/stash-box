@@ -9,6 +9,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/scene"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
@@ -22,6 +23,14 @@ var ErrInvalidImage = errors.New("invalid image id")
 var ErrInvalidStudio = errors.New("invalid studio id")
 var ErrInvalidPerformer = errors.New("invalid performer id")
 var ErrInvalidTag = errors.New("invalid tag id")
+
+// ErrInvalidDate is a submitted date that is not a valid partial date (SPEC §7.26 phase B).
+//
+// Its own sentinel rather than reusing one of the id-shaped ones above, because a bad date needs a
+// different message from a bad id: an author who typed `2024-13-01` should not be told a studio is
+// invalid. The wrapped error from `scene.ParsePartialDate` carries the detail -- which value, and what
+// would have been accepted -- so this sentinel says only what KIND of thing is wrong.
+var ErrInvalidDate = errors.New("invalid date")
 var ErrInvalidSite = errors.New("invalid url site id")
 
 // The operation supplied on an edit update does not match the operation the
@@ -68,6 +77,28 @@ func validateEditPrerequisites(edit *models.Edit) error {
 func validateSceneEditInput(ctx context.Context, queries *queries.Queries, input models.SceneEditInput, edit *models.Edit, update bool) error {
 	if input.Details == nil {
 		return nil
+	}
+
+	// Validated BEFORE anything else reads the value, because the failure this prevents is silent.
+	// `scenes.date` is TEXT, so a malformed date is stored happily and then compared as a STRING by the
+	// duplicate check -- which means it matches nothing, ever. The author gets no duplicate warning on
+	// a scene whose date they mistyped, and has no way to find out why. Refusing here is the last point
+	// at which the mistake is still visible.
+	//
+	// BOTH date fields, not just `Date`. `production_date` is the same TEXT column in the same partial
+	// format, and it feeds the same UI, so validating one and not the other is exactly the
+	// "inconsistent validation" this item exists to remove -- an author who typed a bad production date
+	// would be told nothing and would get the same silent non-match.
+	//
+	// `Date` here is the edit input's own field, which is NOT the deprecated `Scene.date`: on the OUTPUT
+	// type `date` is deprecated in favour of `release_date`, but this input writes the same column and
+	// is the only name it has here. I checked the generated struct rather than assuming -- an earlier
+	// pass of this comment referenced a `ReleaseDate` that does not exist on this input.
+	if _, err := scene.ParsePartialDate(input.Details.Date); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidDate, err)
+	}
+	if _, err := scene.ParsePartialDate(input.Details.ProductionDate); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidDate, err)
 	}
 
 	if input.Details.DraftID != nil {
