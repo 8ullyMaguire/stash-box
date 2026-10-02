@@ -127,6 +127,13 @@ type Querier interface {
 	// The count of items a quest holds, used to refuse authoring more than the
 	// target rather than silently truncating.
 	CountAuthoredQuestItems(ctx context.Context, questID uuid.UUID) (int64, error)
+	// How many instances match the filters, ignoring pagination. The client needs the total to show
+	// "showing 20 of 340", and computing it from the page would make a full page look like everything.
+	//
+	// The identical WHERE is repeated rather than factored into a view: a view would be one more
+	// object to keep in step with the query above, and a filter list that drifts between "the page"
+	// and "the total" is a bug that reads as a pagination problem.
+	CountDirectoryInstances(ctx context.Context, arg CountDirectoryInstancesParams) (int64, error)
 	// How many votes an entity has taken part in, across both sides. Feeds the
 	// leaderboard's "needs more votes" marker and any minimum-confidence filter.
 	CountEloVotesForEntity(ctx context.Context, arg CountEloVotesForEntityParams) (int64, error)
@@ -163,6 +170,9 @@ type Querier interface {
 	// deleted does not count: the vote is evidence about a question that no longer
 	// exists.
 	CountIdentificationVotesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// Total instances known, published or not. The anti-concentration slot needs the DENOMINATOR:
+	// "a smaller community that fits" only means something relative to how many exist.
+	CountInstances(ctx context.Context) (int64, error)
 	//
 	// Used by the nightly pass's own reporting, and by the test that proves a dismissed
 	// finding is not re-queued. COUNT(*) rather than COUNT(id) because id is NOT NULL and the
@@ -170,6 +180,12 @@ type Querier interface {
 	CountLintFindingsForPair(ctx context.Context, arg CountLintFindingsForPairParams) (int64, error)
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error)
+	// How many instances are in the directory at all.
+	//
+	// Exists because "no instances have published" and "the finder is broken" must be
+	// distinguishable, and a client rendering an empty directory from an error response cannot tell
+	// them apart any more than a service can.
+	CountPublishedTasteProfiles(ctx context.Context) (int64, error)
 	// How many DISTINCT trusted peers have confirmed a pending change.
 	//
 	// count(DISTINCT confirming_instance_id) and not count(*): §7.18.1 says "three
@@ -1080,6 +1096,13 @@ type Querier interface {
 	// The override alone, or no row. Used by the precedence test to prove the two
 	// sources can disagree, which is the only way "the override wins" is observable.
 	GetOverrideMinReplicas(ctx context.Context, arg GetOverrideMinReplicasParams) (int, error)
+	// This instance's profile, published or not.
+	//
+	// No `published_at` predicate ON PURPOSE: an operator has to be able to see what they computed
+	// in order to decide whether to publish it. Refusing to show it would make publishing a blind
+	// act. Exposed at ADMIN and used by the resolver for the operator's own row only -- it is keyed
+	// by the calling instance, so a client cannot ask for another instance's unpublished profile.
+	GetOwnTasteProfile(ctx context.Context, instanceID uuid.UUID) (InstanceTasteProfile, error)
 	// Deliberately does NOT filter revoked_at: this is the one read whose job is to
 	// answer "does this agreement exist, and is it revoked?" for an audit and for
 	// re-establishing a relationship. Every other read goes through
@@ -1276,6 +1299,24 @@ type Querier interface {
 	// operator audit reads the reason through a per-entity query, which is the
 	// right shape for "why is this one entity denied" anyway.
 	ListDeniedTagIDs(ctx context.Context) ([]uuid.UUID, error)
+	// Instance metadata for the directory listing, joined to the published profile.
+	//
+	// LEFT JOIN, and that is deliberate. An instance with no published profile is still a real
+	// instance and belongs in a filter's result set -- someone browsing by language or content policy
+	// has not published taste and should still see it, listed with fit UNKNOWN rather than absent.
+	// An INNER JOIN would silently hide every instance that declined to opt in, which turns "I chose
+	// not to share my taste" into "I do not exist".
+	//
+	// The filter columns come from `instances.capability_profile`, which is JSONB, so they are read
+	// with ->> and compared as text. Deliberately loose: capability_profile is a free-form document
+	// this fork does not control the shape of, and a filter that required a specific key would
+	// exclude every instance whose operator wrote their metadata differently. A missing key yields
+	// NULL, and every comparison below treats NULL as "not stated" rather than as a match.
+	// PAGINATION IS NOT OPTIONAL HERE. An unbounded directory listing over `instances` -- a table
+	// every instance can add rows to -- is a denial-of-service vector reachable from a READ role.
+	// The service also bounds the value (directory.maxPageSize), so a caller cannot ask for the whole
+	// table; this LIMIT is the second of the two bounds, not the only one.
+	ListDirectoryInstances(ctx context.Context, arg ListDirectoryInstancesParams) ([]ListDirectoryInstancesRow, error)
 	// The queue read: pending, due, oldest first.
 	//
 	// `FOR UPDATE SKIP LOCKED` and NOT a plain SELECT. Two dispatchers running at once
@@ -1398,6 +1439,16 @@ type Querier interface {
 	// The quorum queue: changes awaiting confirmation, oldest first so a starved
 	// change cannot be overtaken indefinitely by a flood of newer ones.
 	ListPendingMetadataChanges(ctx context.Context) ([]MetadataChange, error)
+	// Every published profile, for the client-side match.
+	//
+	// The privacy property is WHY this is a list the client downloads and ranks locally: the user's
+	// taste fingerprint is never sent to a server to obtain a match, so no endpoint here can accept
+	// it. This query returns AGGREGATE profiles only.
+	//
+	// Ordered by instance_id rather than by anything about the instance: ordering here would be a
+	// ranking, and §7.25.7 forbids pay-to-rank. The fit computation and the anti-concentration slot
+	// are the client's, applied to this unordered set.
+	ListPublishedTasteProfiles(ctx context.Context) ([]InstanceTasteProfile, error)
 	ListQuorumConfirmations(ctx context.Context, metadataChangeID uuid.UUID) ([]MetadataChangeConfirmation, error)
 	// "Which instances hold this scene", newest first. The preservation check reads
 	// this to count replicas, so it is the hottest query in the content plane.
@@ -1641,6 +1692,16 @@ type Querier interface {
 	PerformersMissingField(ctx context.Context, limit int32) ([]uuid.UUID, error)
 	// Prepare a fingerprint move by dropping reports and dupe fingerprint submissions
 	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) ([]PruneSceneFingerprintsForMoveRow, error)
+	// Make an already-computed profile visible. Opt-in, and only over a SIGNED profile.
+	//
+	// The `signature IS NOT NULL` predicate is not decoration: it means the publish path cannot
+	// expose an unsigned profile even if the Go guard is bypassed or a future caller forgets it. The
+	// schema has the same rule as a CHECK, and this is the query-level restatement so the failure is
+	// "no rows updated" rather than a constraint name.
+	//
+	// computed_at is untouched, so an unchanged profile keeps its original signature validity:
+	// re-publishing is a visibility decision and says nothing about whether the numbers are real.
+	PublishTasteProfile(ctx context.Context, instanceID uuid.UUID) (InstanceTasteProfile, error)
 	// The sanctioned read. Revoked rows are excluded in SQL, and the tier filter is
 	// applied by the caller so one query serves every tier selection.
 	//
@@ -2044,6 +2105,12 @@ type Querier interface {
 	TriggerSceneEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerStudioEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerUpdatedEditNotifications(ctx context.Context, id uuid.UUID) error
+	// Withdraw a profile from the directory without deleting it. The opt-in has to be reversible --
+	// "shared only on opt-in" with no way back is not consent.
+	//
+	// Returns no row when there was nothing published, which the service distinguishes from a
+	// database failure by checking the error, not by treating an empty result as success.
+	UnpublishTasteProfile(ctx context.Context, instanceID uuid.UUID) (InstanceTasteProfile, error)
 	UnvoteIdentificationCandidate(ctx context.Context, arg UnvoteIdentificationCandidateParams) error
 	UpdateEdit(ctx context.Context, arg UpdateEditParams) (Edit, error)
 	UpdateEditCommentText(ctx context.Context, arg UpdateEditCommentTextParams) (EditComment, error)
@@ -2144,6 +2211,40 @@ type Querier interface {
 	// 102 for the measurement). Without it the ON CONFLICT below cannot match a NULL
 	// key, the DO UPDATE never runs, and every revision inserts another row.
 	UpsertStorageContribution(ctx context.Context, arg UpsertStorageContributionParams) (StorageContribution, error)
+	// The instance finder's storage queries (SPEC §7.25.7, §7.25.8).
+	//
+	// FOUR RULES these queries exist to enforce, all of which are easier to satisfy in SQL than to
+	// re-derive in Go after the fact:
+	//
+	//   NO PAY-TO-RANK. There is no column here a listing could be ordered by to buy position. Fit is
+	//   computed from the taste vector, and the only tie-break is the anti-concentration slot below.
+	//   If a ranking column is ever added, it is the one that turns this into a marketplace.
+	//
+	//   ONLY PUBLISHED PROFILES ARE LISTED. `published_at IS NOT NULL` appears in every read that a
+	//   finder client can reach. An instance that computed a profile and did not opt in is invisible,
+	//   which is §7.25.8's "shared only on opt-in" enforced in the query rather than in a filter
+	//   some future caller forgets.
+	//
+	//   THE PROFILE IS AN AGGREGATE, NEVER A USER'S. Nothing here selects from a per-user taste
+	//   vector. `instance_taste_profile` is the only source of taste for a listing, and it is written
+	//   from instance-wide aggregates.
+	//
+	//   THE UNPUBLISHED ROW IS STILL READABLE BY ITS OWN INSTANCE. `GetOwnTasteProfile` deliberately
+	//   omits the published predicate: an operator needs to see what they computed in order to decide
+	//   whether to publish it.
+	// Compute or replace this instance's own profile.
+	//
+	// The conflict target is instance_id, which is the PRIMARY KEY, so this is an upsert and not a
+	// blind insert -- recomputing a profile from fresher votes is the normal case, not an error.
+	//
+	// `published_at` is NOT set here. Publishing is a separate, explicit act: a recompute must not
+	// silently make a profile public, because "I kept the numbers fresh" is not consent to publish.
+	// The one exception is that re-publishing is a separate query too, so this never has to clear it.
+	//
+	// `signature` is written by the caller and MUST cover (vector, provenance, sample_size,
+	// computed_at) -- the claim and its sample. computed_at is set by the database so the signature
+	// covers a value the caller cannot backdate.
+	UpsertTasteProfile(ctx context.Context, arg UpsertTasteProfileParams) (InstanceTasteProfile, error)
 	UpsertTasteVector(ctx context.Context, arg UpsertTasteVectorParams) (TasteVector, error)
 	// Grant or renew a delegation (guard 4).
 	//
