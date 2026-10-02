@@ -92,11 +92,10 @@ func TestEveryRecommendationCarriesANonNullExplanation(t *testing.T) {
 	read.client.MustPost(`
 		query {
 			recommendedPerformers {
-				score
-				gravityWeight personalWeight meshWeight
-				entirelyInstanceSourced
+				userGravity gravityMax entirelyInstanceSourced
 				recommendations {
 					score
+					gravityWeight personalWeight meshWeight
 					explanation {
 						reason dominant gravitySourced fellBackToInstanceTaste
 						factors { source weight raw }
@@ -212,42 +211,81 @@ func TestRecommendationWeightsReportsABlendWithinItsOwnCap(t *testing.T) {
 	assert.LessOrEqual(t, w.UserGravity, 1.0)
 }
 
-// THE ADDITIVE GATE.
+// THE ADDITIVE GATE -- and an honest note about what it does and does not do.
 //
-// This is a schema-SHAPE assertion, not a behavioural one, and it is here because of what the
-// union break proved: a change that passes every other gate in this repository can still break
-// every client. A union has no fields of its own, so an existing query selecting `left { id }`
-// stops validating -- and build, vet, gofmt, codegen and the whole unit suite all stayed green
-// while that was true.
+// WHY IT EXISTS. 7.25's first EloMatchup attempt widened `left` to a union. A union has no
+// fields of its own, so every existing client's `left { id }` stopped resolving. SPEC 1
+// makes this schema a public compatibility surface, so that is a release-breaking change
+// dressed as a refactor -- and it is easy to reintroduce by accident, because widening a
+// field looks additive in review and is not additive in GraphQL.
 //
-// So the properties asserted here are the ones a change must not break:
-//  1. No type in the recommendation surface is a UNION or an INTERFACE.
-//  2. EloMatchup -- the type the union attempt touched -- still exposes `left` and `right` as
-//     concrete, selectable fields.
-//  3. The new fields exist, so this cannot be satisfied by deleting them.
+// WHAT ACTUALLY CAUGHT THAT BREAK, measured rather than assumed: widening `left` to a type
+// carrying only `id` is ACCEPTED by gqlgen, and then fails at COMPILE TIME in
+// resolver_elo.go -- "cannot use left (variable of type *models.Performer) as
+// *models.EloMatchupSide" -- because that resolver assigns a concrete *models.Performer.
 //
-// A round-trip test cannot catch any of this. It proves the new fields agree with themselves; it
-// says nothing about whether an OLD query still parses.
+// That is a stronger guarantee than this test provides, and it explains why the original
+// incident passed build and vet: at the time the field had no Go resolver writing to it, so
+// nothing type-checked the change and only a live query could catch it.
+//
+// SO THIS IS DEFENCE-IN-DEPTH, not the gate that saved us. It covers the one case the
+// compiler cannot see: a widening made type-invisible behind a resolver that maps
+// dynamically, which is exactly how the original slipped through. It asserts on live error
+// TEXT rather than on success, because a parse failure and a permission failure both arrive
+// as a 422 with an error array -- without checking which, the subtest would pass for the
+// wrong reason.
+//
+// What a round-trip test cannot do: prove the new fields agree with themselves, which says
+// nothing about whether an OLD query still parses. That is the gap this file is in.
+//
+// Cost is one query per subtest. The benefit is that the hazard is named in executable form
+// rather than only in a schema comment.
 func TestTheSchemaRemainsBackwardCompatible(t *testing.T) {
 	read := asRead(t)
 
 	t.Run("an existing concrete query still validates", func(t *testing.T) {
-		// If left/right had become union members, gqlgen would reject `left { id }` at parse
-		// time and this query would fail -- which is precisely how the union break presented.
+		// If left/right had become union members, gqlgen would reject `left { name }` at parse
+		// time -- which is precisely how the union break presented.
+		//
+		// Uses Post, not MustPost, and asserts on the ERROR TEXT rather than on success. Two
+		// reasons, both of which I got wrong first time:
+		//
+		//   1. eloMatchup requires VOTE, and this runner is READ-only. MustPost panics on any
+		//      error, so a permission failure would panic rather than assert -- and a test that
+		//      passes "because it was refused" proves nothing about the schema.
+		//   2. A parse failure and a permission failure BOTH arrive as a 422 with an error array.
+		//      Without checking WHICH, the subtest would look like "the schema accepted the query"
+		//      when it had actually never got past the gate. That is the failure mode of a test
+		//      that passes for the wrong reason, and it is exactly what this subtest exists to
+		//      avoid.
+		//
+		// A missing matchup pair is fine and expected. What is asserted is that the query
+		// VALIDATES -- which is the only assertion that would have caught the union break.
 		var resp struct {
 			EloMatchup struct {
 				Left  *struct{ Name string }
 				Right *struct{ Name string }
 			}
 		}
-		read.client.MustPost(`query { eloMatchup { left { name } right { name } } }`, &resp)
+		err := read.client.Post(
+			`query { eloMatchup(entityType: performer) { left { name } right { name } } }`,
+			&resp)
+
+		if err != nil {
+			assert.NotContains(t, err.Error(), "GRAPHQL_VALIDATION_FAILED",
+				"the query must still validate against the live schema; a union or interface "+
+					"where a concrete type was expected presents as exactly this")
+			assert.NotContains(t, err.Error(), "Cannot query field",
+				"an existing client's field selection must keep resolving -- this is the "+
+					"union break reproducing")
+		}
 	})
 
 	t.Run("no recommendation type is a union or interface", func(t *testing.T) {
 		// A union has no fields of its own, so a client that selected fields on the parent
 		// would break. None of the new types may ever be one.
 		for _, q := range []string{
-			`query { recommendedPerformers { recommendations { score } } }`,
+			`query { recommendedPerformers { userGravity recommendations { score } } }`,
 			`query { recommendedPerformers { recommendations { explanation { dominant } } } }`,
 			`query { recommendationWeights { gravity } }`,
 		} {

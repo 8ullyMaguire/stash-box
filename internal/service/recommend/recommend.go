@@ -24,6 +24,7 @@ package recommend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -170,6 +171,32 @@ func (r *Recommender) Rank(ctx context.Context, userID uuid.UUID, opts Options) 
 	}
 	board, err := r.elo.Leaderboard(ctx, opts.EntityType, pool)
 	if err != nil {
+		// elo.ErrNoRatings means no entity of this type has ever been rated. elo returns it as a
+		// distinct error on purpose -- for a leaderboard query, "nothing has been voted on yet"
+		// and "here are zero results" are different answers and only one deserves an empty state.
+		//
+		// That reasoning does not transfer to a RECOMMENDATION FEED. recommendedPerformers is
+		// what every client renders on first load, and on a fresh instance it would otherwise be
+		// a GraphQL error -- forcing an error branch into every consumer's render path for the
+		// most ordinary state there is, and making an instance with no data indistinguishable
+		// from an instance that is broken.
+		//
+		// So the state is translated HERE, and only here. The schema promises
+		// `recommendations: [Recommendation!]!`: non-null, so empty is legal and absent is not.
+		// An error is not an empty list.
+		if errors.Is(err, elo.ErrNoRatings) {
+			return &Result{
+				Scored:      nil,
+				Weights:     weights,
+				UserGravity: userGravity,
+				GravityMax:  gMax,
+				// FALSE, not true: nothing is entirely instance-sourced when there is nothing
+				// at all. Reporting true here would tell an operator their empty feed is
+				// "entirely the house view", which is a claim about influence and there has been
+				// none.
+				EntirelyInstanceSourced: false,
+			}, nil
+		}
 		return nil, err
 	}
 
