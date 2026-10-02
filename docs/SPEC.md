@@ -1627,29 +1627,80 @@ This is a test, not a sentiment: `TestExactMatchSearchIsIdenticalWithGravityOnAn
 
 ### 7.25.3 Recommendations: a normalised sum, not a product
 
-This **amends** §7.3 of this draft, which specified a pure product of gravity × peer ×
-personal × trust. That was wrong, and the error is worth recording rather than quietly
-fixing: **a product is zero if any factor is zero, and a brand-new user always has a zero
-personal factor.** A cold-start user would receive exactly nothing, which is precisely the
-population discovery matters most for.
+This **amends** §7.3 of this draft, which specified a pure product of gravity x peer x
+personal x trust.
+
+The product is kept, and the amendment is about the **ranker**, which is a normalised
+weighted sum:
 
 ```
-score(e,u) = relevance(e, context) × ( w_G·gravity_i(e) + w_P·personal_u(e) + w_M·mesh(e) )
-             with w_G + w_P + w_M = 1, and w_G ≤ G_max
+score(e,u) = relevance(e, context) x ( w_G.gravity_i(e) + w_P.personal_u(e) + w_M.mesh(e) )
+             with w_G + w_P + w_M = 1, and w_G <= G_max
 ```
 
-`Gravity()` stays a product for the callers that want a hard AND; the **ranker** uses the sum.
+`Gravity()` stays a product for the callers that want a hard AND.
+
+### 7.25.3a WHY, AND WHERE THE FIRST EXPLANATION WAS WRONG
+
+**The original justification for the amendment was incorrect, and a probe corrected it.**
+The first draft of this section claimed:
+
+> a product is zero if any factor is zero, and a brand-new user always has a zero personal
+> factor, so the cold start returns exactly nothing
+
+The first half is arithmetic. **The second half is false of this code.** `elo.gravity.go`
+already substitutes `minPersonalTaste = 0.1` for a zero personal taste, and documents at
+length why — a zero personal taste means "no PERSONAL signal yet", not "no results", because
+reading (a) hands every new user an empty feed on their first visit. So the personal factor
+was never the zeroing one.
+
+A probe run on 2026-10-02 found the factors that actually annihilate the product:
+
+| Case | Product score |
+|---|---|
+| new user, everything else set | 0.1000 |
+| new user, no instance theme yet | 0.0000 |
+| new user, theme set, no peers | 0.0000 |
+| **day one: no theme, no peers, new** | **0.0000** |
+| **rated user, no theme, no peers** | **0.0000** |
+| all factors set | 1.0000 |
+
+The two zeroing factors are `LocalGravity` and `PeerSimilarity`, and **they are zero for
+every user, not only new ones.** `theme` has no occurrences in migrations, code or schema,
+so there is nothing to set `LocalGravity` from, and an instance with no peering neighbours
+has nothing to be similar to. The fourth row is the case the amendment was invented for;
+the fifth is the one that matters, because a user who has rated everything still scores
+zero, and no amount of personal signal can rescue them while an instance-side factor is
+zero.
+
+So the sum is not a preference between two ranking styles. It is what makes an instance
+usable before a theme object exists and before it has peers.
+
+### 7.25.3b Properties the ranker must have, each with a named test
+
+- **Cold start yields ranked results** — `TestAColdStartUserStillGetsRankedResults`.
+- **`w_G` cannot exceed `G_max`**, enforced in **two** places — in `ClampGravity` and again
+  in `Default`, because a cap enforced once is a cap one future call path erases. A cap
+  arriving via a delegated theme change takes the same constructor. Test:
+  `TestGravityShareCannotExceedTheOperatorCap`.
+- **Gravity re-ranks and never filters** — an off-theme candidate stays in the results, and
+  the theme cannot override a strong personal signal. Test:
+  `TestAnOffThemeEntityIsNeverRemoved`.
+- **Every result carries an explanation, and a theme-driven one says so** —
+  `TestTheExplanationNamesTheDominantFactor`. A user who cannot tell they are being steered
+  is not consenting, so the label is part of the feature.
+- **A fallback is never worded as a personal match.** This one is subtle and worth stating:
+  the ranking can be honest while the wording is not. A user with no ratings still has the
+  0.1 floor substituted, so a blend can be won by "personal" on a signal that is not the
+  user's — and then the explanation would say "because of what you rated". The disclosure
+  fires only in that case, and **not** when the theme genuinely dominates, where the plain
+  theme wording is already correct. Test: `TestAFallbackIsNotPresentedAsAPersonalMatch`.
+- **Non-finite input cannot poison a ranking** — NaN fails every comparison, so a naive
+  range check passes it through. `TestANonFiniteInputCannotProduceANonFiniteScore`.
+- **The default blend sits BELOW the cap**, not at it — SPEC §7.25.6.
+
 Trust weights apply to the *signals feeding* each term — a high-trust user's votes count for
 more — never as a multiplier on the result, because a multiplier reintroduces the zero.
-
-Cold-start order, in the order a term is consulted: personal → instance theme → mesh trending.
-
-**Safeguards, each with a named test.** A diversity floor so a fixed share of every feed is
-exploration outside the user's top clusters. Freshness and decay, so old favourites do not
-dominate permanently. An explanation on **every** result, with gravity-sourced items labelled
-as such. User controls: the gravity slider, "not interested", "never show this tag/studio",
-and reset-my-taste-profile. Taste data is the user's to export, delete, and carry to another
-instance.
 
 ### 7.25.4 The theme object
 
