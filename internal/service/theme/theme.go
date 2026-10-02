@@ -183,9 +183,18 @@ type Service struct {
 	// Theme is the current versioned record, as migration 111 stores it.
 	Theme Vector
 	GMax  GMax
+
+	// store persists governance state. Nil is legal -- the guard tests construct a Service
+	// with no database -- and HasStore reports which case this is. The fields above are the
+	// in-memory fallback, not the production path.
+	store *Store
 }
 
 // New returns a Service with the default limits and an empty trail.
+//
+// The in-memory Proposals, Delegations and Audit fields are retained for the guard tests and
+// for a caller that has not wired persistence. They are NOT the production path: the Store is,
+// because a restart empties them and SPEC 7.25.5 guard 7 requires a trail that survives.
 func New() *Service {
 	return &Service{
 		Limits:      DefaultLimits,
@@ -196,6 +205,31 @@ func New() *Service {
 		Theme:       Vector{},
 		GMax:        DefaultGMax,
 	}
+}
+
+// WithStore returns a copy of s that persists through store.
+//
+// A copy rather than a mutation because the guard tests build a Service by literal and share
+// no state; returning a new value keeps that isolation and makes the wiring explicit at every
+// call site instead of relying on someone having remembered WithStore.
+func (s *Service) WithStore(store *Store) *Service {
+	clone := *s
+	clone.store = store
+	return &clone
+}
+
+// HasStore reports whether persistence is wired.
+//
+// Resolvers check this and return a clear error rather than silently serving in-memory state
+// that a restart would discard. "The theme governance surface is unavailable" is a truthful
+// message; serving a delegation list that empties on deploy is not.
+func (s *Service) HasStore() bool {
+	return s.store != nil
+}
+
+// Store returns the attached store, or nil.
+func (s *Service) Store() *Store {
+	return s.store
 }
 
 // QualifiesVanguard reports whether a candidate meets the threshold: high resonance with the

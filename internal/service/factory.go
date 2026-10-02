@@ -19,6 +19,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,6 +51,7 @@ import (
 	"github.com/stashapp/stash-box/internal/service/streak"
 	"github.com/stashapp/stash-box/internal/service/studio"
 	"github.com/stashapp/stash-box/internal/service/tag"
+	"github.com/stashapp/stash-box/internal/service/theme"
 	"github.com/stashapp/stash-box/internal/service/trust"
 	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stashapp/stash-box/internal/service/usertoken"
@@ -171,6 +173,25 @@ func (f *Factory) Elo() *elo.Elo {
 // Tag returns a TagService instance
 func (f *Factory) Tag() *tag.Tag {
 	return tag.NewTag(queries.New(f.db), f.withTxn)
+}
+
+// Theme returns the theme's governance service with persistence attached.
+//
+// SPEC 7.25.5. The Store is built here rather than in the resolver so that "is persistence
+// wired" has exactly one answer in the codebase. A Service built by New() with no store still
+// works -- the seven guards are pure policy -- but its proposals, delegations and audit trail
+// live in process memory and a restart discards them, which breaks SPEC 7.25.5 guard 7. So the
+// resolvers get the wired one.
+//
+// NewStore errors only on a nil querier, and f.db is never nil after NewFactory. The error is
+// deliberately NOT swallowed: returning a nil *Service would turn a wiring mistake into a nil
+// dereference at the first request, with nothing pointing at the cause.
+func (f *Factory) Theme() (*theme.Service, error) {
+	store, err := theme.NewStore(queries.New(f.db))
+	if err != nil {
+		return nil, fmt.Errorf("building the theme store: %w", err)
+	}
+	return theme.New().WithStore(store), nil
 }
 
 // Performer returns a PerformerService instance
