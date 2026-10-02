@@ -381,10 +381,34 @@ func (s *Performer) Favorite(ctx context.Context, userID uuid.UUID, performerID 
 	})
 }
 
+// FindExistingPerformers answers "does this performer already exist?", and since #90 it also answers
+// "would the aliases I am about to add collide with somebody?".
+//
+// TWO QUERIES, UNIONED IN GO, rather than one query with a third OR branch. `FindExistingPerformers`
+// matches on (name, disambiguation) and urls; the alias route has to consider `performer_aliases`, and
+// folding it into the existing query would mean OR-ing a join into a predicate that is already a
+// CASE over disambiguation. Keeping them separate means each stays readable, and the union is the one
+// place where "either route matched" is expressed.
+//
+// THE ROUTES ARE INDEPENDENT, and the union is a UNION not an AND. An author who supplies a name AND
+// aliases is asserting two things, and either one matching is a reason to warn: the name may be new
+// while the alias collides (the common case -- an alias is often the only name a site uses), or the
+// name may match while the aliases are all fresh. Requiring both would report nothing in both of the
+// cases that matter.
+//
+// DEDUPLICATED BY ID, because the two queries overlap: a performer matching on BOTH name and alias
+// comes back twice, and a duplicate warning listing the same performer twice reads as two problems.
+// The order is stable (existing first, then alias-only) so a client rendering "you may be about to
+// create X" always shows the name match ahead of the alias match.
+//
+// RETURNS nil FOR AN EMPTY QUERY, preserving the existing guard's meaning: a caller with nothing to
+// check gets no candidates rather than every performer in the instance. Aliases alone are enough to
+// ask the question, which is the whole point of #90 -- an author adding a first alias to a brand-new
+// performer has supplied nothing else and still needs the warning.
 func (s *Performer) FindExistingPerformers(ctx context.Context, input models.QueryExistingPerformerInput) ([]models.Performer, error) {
 	urls := input.Urls
 
-	if input.Name == nil && len(urls) == 0 {
+	if input.Name == nil && len(urls) == 0 && len(input.Aliases) == 0 {
 		return nil, nil
 	}
 
@@ -393,8 +417,42 @@ func (s *Performer) FindExistingPerformers(ctx context.Context, input models.Que
 		Disambiguation: input.Disambiguation,
 		Urls:           urls,
 	})
+	if err != nil {
+		return nil, err
+	}
 
-	return converter.PerformersToModels(rows), err
+	existing := converter.PerformersToModels(rows)
+
+	// The alias route runs only when there are aliases. With none, this is exactly the check that
+	// existed before #90 -- which is what makes the feature additive for every existing client.
+	//
+	// It takes NO name, deliberately: a submitted name is already matched by FindExistingPerformers
+	// above, which pairs it with disambiguation. Passing it here as well would have meant matching names
+	// WITHOUT that pairing, so two performers legitimately distinguished as "(I)" and "(II)" would both
+	// be reported as conflicts.
+	if len(input.Aliases) == 0 {
+		return existing, nil
+	}
+
+	aliasRows, err := s.queries.FindPerformersByAlias(ctx, input.Aliases)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[uuid.UUID]struct{}, len(existing))
+	for _, performer := range existing {
+		seen[performer.ID] = struct{}{}
+	}
+
+	for _, row := range aliasRows {
+		if _, duplicate := seen[row.ID]; duplicate {
+			continue
+		}
+		seen[row.ID] = struct{}{}
+		existing = append(existing, converter.PerformerToModel(row))
+	}
+
+	return existing, nil
 }
 
 func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int, page *int, perPage *int, filter *models.PerformerSearchFilter) (*models.PerformerQuery, error) {

@@ -1406,6 +1406,21 @@ type QueryExistingPerformerInput struct {
 	Name           *string  `json:"name,omitempty"`
 	Disambiguation *string  `json:"disambiguation,omitempty"`
 	Urls           []string `json:"urls"`
+	// Aliases the author is about to add, so a COLLISION can be warned about at edit time (#90).
+	//
+	// Matching is case-insensitive, because `performer_aliases` is stored case-sensitively while
+	// performer SEARCH is case-insensitive -- so `Jane Doe` and `jane doe` are two rows and one name
+	// to anybody looking a performer up. This is the same normalisation the alias-collision lint
+	// detector uses, deliberately: if the two disagreed, an author would be warned about a collision
+	// no curator is ever told about.
+	//
+	// Omit it, or send null, and the check is exactly as strong as before -- name, disambiguation and
+	// URLs. Which is the right answer for a caller with no aliases to add yet.
+	//
+	// A MATCH IS A WARNING, NOT A REFUSAL. Two performers may legitimately answer to the same name,
+	// and SPEC 7.24.4 says alias collisions emit quests for a curator and never auto-merge. So this
+	// reports candidates; it does not decide they are the same person.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type QueryExistingSceneInput struct {

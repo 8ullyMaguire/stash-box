@@ -932,6 +932,49 @@ type Querier interface {
 	// Get URLs for multiple performers
 	FindPerformerUrlsByIds(ctx context.Context, performerIds []uuid.UUID) ([]PerformerUrl, error)
 	FindPerformerWithRedirect(ctx context.Context, id uuid.UUID) ([]Performer, error)
+	// #90: performers whose name OR any alias matches, so an author is warned BEFORE creating a
+	// collision rather than a curator being handed a quest afterwards (SPEC §7.24.4: quests cover
+	// after-the-fact, not inline warnings).
+	//
+	// UPPER() ON BOTH SIDES, and that is the whole query. `performer_aliases` uniqueness is
+	// (performer_id, alias) and CASE SENSITIVE -- no citext, no LOWER() index -- while performer search
+	// normalises with strings.ToLower (internal/service/performer/service.go). So 'Jane Doe' and
+	// 'jane doe' are two different rows and the SAME string to anyone looking a performer up. Comparing
+	// bytes would report no collision on exactly the pairs that matter most. This is the same
+	// normalisation the lint detector applies, deliberately: if the two disagreed, an author would be
+	// warned about a collision the curator is never told about.
+	//
+	// THE SUBMITTED ALIASES ARE COMPARED AGAINST BOTH COLUMNS: `pa.alias` AND `p.name`. That second half
+	// is not a nicety, it is the rule, and a failing test is what established it --
+	// TestAnExistingNameMatchesAnAliasSubmission submits a performer's canonical name as an alias, for a
+	// performer holding no aliases of its own. Comparing the submitted aliases only against `pa.alias`
+	// finds nothing there, because the collision is not IN the alias column. An author who types an
+	// existing performer's name into an alias field has made the same ambiguity an alias would, and that is
+	// the most common way one is created in practice.
+	//
+	// THERE IS NO NAME BRANCH HERE, and a mutation gate is what established that it must not be one. The
+	// first version of this query also matched a submitted NAME against `p.name`, and the gate mutation
+	// that disabled that branch left the suite green -- proving the branch contributed nothing, because
+	// `FindExistingPerformers` (above) already matches a submitted name, and the service unions that result
+	// in.
+	//
+	// IT WAS ALSO WORSE THAN NEUTRAL, because it duplicated the name route BADLY. FindExistingPerformers
+	// pairs the name with disambiguation: a submitted name matches only when the disambiguation matches too,
+	// or when the stored disambiguation is empty. A branch comparing names ALONE would match a performer
+	// whose name agrees and whose disambiguation explicitly says they are somebody else -- the case
+	// disambiguation exists to express. Two performers legitimately named "Alex Smith" and distinguished as
+	// "(I)" and "(II)" would both have been reported as collisions.
+	//
+	// AN EMPTY ALIAS IS IGNORED, via NULLIF on BOTH sides. A form that submits a blank alias row means "no
+	// alias", and matching on an empty string would make every performer carrying a blank alias collide
+	// with every submission.
+	//
+	// `sqlc.arg('aliases')` is a text ARRAY and the caller sends NULL rather than an empty array when it
+	// has no aliases to check, so a caller with nothing to say gets a query that checks only names.
+	//
+	// DISTINCT, because a performer with three aliases where two are submitted would otherwise come back
+	// three times -- the same reason the service also dedupes by id, though only one of the two would do.
+	FindPerformersByAlias(ctx context.Context, aliases []string) ([]Performer, error)
 	FindPerformersByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Performer, error)
 	FindPerformersByURL(ctx context.Context, arg FindPerformersByURLParams) ([]Performer, error)
 	FindReview(ctx context.Context, id uuid.UUID) (Review, error)

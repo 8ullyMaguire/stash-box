@@ -745,6 +745,111 @@ func (q *Queries) FindPerformerWithRedirect(ctx context.Context, id uuid.UUID) (
 	return items, nil
 }
 
+const findPerformersByAlias = `-- name: FindPerformersByAlias :many
+WITH submitted AS (
+  SELECT UPPER(NULLIF(TRIM(x), '')) AS alias
+  FROM UNNEST($1::TEXT[]) AS x
+)
+SELECT DISTINCT p.id, p.name, p.disambiguation, p.gender, p.ethnicity, p.country, p.eye_color, p.hair_color, p.height, p.cup_size, p.band_size, p.hip_size, p.waist_size, p.breast_type, p.career_start_year, p.career_end_year, p.created_at, p.updated_at, p.deleted, p.birthdate, p.deathdate, p.genitals, p.penis_length, p.weight FROM performers p
+LEFT JOIN performer_aliases pa ON pa.performer_id = p.id
+WHERE p.deleted = false
+  AND (
+    ($1::TEXT[] IS NOT NULL
+     AND array_length($1::TEXT[], 1) > 0
+     AND (
+       UPPER(NULLIF(TRIM(pa.alias), '')) IN (SELECT alias FROM submitted WHERE alias IS NOT NULL)
+       OR UPPER(NULLIF(TRIM(p.name), '')) IN (SELECT alias FROM submitted WHERE alias IS NOT NULL)
+     ))
+  )
+`
+
+// #90: performers whose name OR any alias matches, so an author is warned BEFORE creating a
+// collision rather than a curator being handed a quest afterwards (SPEC §7.24.4: quests cover
+// after-the-fact, not inline warnings).
+//
+// UPPER() ON BOTH SIDES, and that is the whole query. `performer_aliases` uniqueness is
+// (performer_id, alias) and CASE SENSITIVE -- no citext, no LOWER() index -- while performer search
+// normalises with strings.ToLower (internal/service/performer/service.go). So 'Jane Doe' and
+// 'jane doe' are two different rows and the SAME string to anyone looking a performer up. Comparing
+// bytes would report no collision on exactly the pairs that matter most. This is the same
+// normalisation the lint detector applies, deliberately: if the two disagreed, an author would be
+// warned about a collision the curator is never told about.
+//
+// THE SUBMITTED ALIASES ARE COMPARED AGAINST BOTH COLUMNS: `pa.alias` AND `p.name`. That second half
+// is not a nicety, it is the rule, and a failing test is what established it --
+// TestAnExistingNameMatchesAnAliasSubmission submits a performer's canonical name as an alias, for a
+// performer holding no aliases of its own. Comparing the submitted aliases only against `pa.alias`
+// finds nothing there, because the collision is not IN the alias column. An author who types an
+// existing performer's name into an alias field has made the same ambiguity an alias would, and that is
+// the most common way one is created in practice.
+//
+// THERE IS NO NAME BRANCH HERE, and a mutation gate is what established that it must not be one. The
+// first version of this query also matched a submitted NAME against `p.name`, and the gate mutation
+// that disabled that branch left the suite green -- proving the branch contributed nothing, because
+// `FindExistingPerformers` (above) already matches a submitted name, and the service unions that result
+// in.
+//
+// IT WAS ALSO WORSE THAN NEUTRAL, because it duplicated the name route BADLY. FindExistingPerformers
+// pairs the name with disambiguation: a submitted name matches only when the disambiguation matches too,
+// or when the stored disambiguation is empty. A branch comparing names ALONE would match a performer
+// whose name agrees and whose disambiguation explicitly says they are somebody else -- the case
+// disambiguation exists to express. Two performers legitimately named "Alex Smith" and distinguished as
+// "(I)" and "(II)" would both have been reported as collisions.
+//
+// AN EMPTY ALIAS IS IGNORED, via NULLIF on BOTH sides. A form that submits a blank alias row means "no
+// alias", and matching on an empty string would make every performer carrying a blank alias collide
+// with every submission.
+//
+// `sqlc.arg('aliases')` is a text ARRAY and the caller sends NULL rather than an empty array when it
+// has no aliases to check, so a caller with nothing to say gets a query that checks only names.
+//
+// DISTINCT, because a performer with three aliases where two are submitted would otherwise come back
+// three times -- the same reason the service also dedupes by id, though only one of the two would do.
+func (q *Queries) FindPerformersByAlias(ctx context.Context, aliases []string) ([]Performer, error) {
+	rows, err := q.db.Query(ctx, findPerformersByAlias, aliases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Performer{}
+	for rows.Next() {
+		var i Performer
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Disambiguation,
+			&i.Gender,
+			&i.Ethnicity,
+			&i.Country,
+			&i.EyeColor,
+			&i.HairColor,
+			&i.Height,
+			&i.CupSize,
+			&i.BandSize,
+			&i.HipSize,
+			&i.WaistSize,
+			&i.BreastType,
+			&i.CareerStartYear,
+			&i.CareerEndYear,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Deleted,
+			&i.Birthdate,
+			&i.Deathdate,
+			&i.Genitals,
+			&i.PenisLength,
+			&i.Weight,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findPerformersByIds = `-- name: FindPerformersByIds :many
 SELECT id, name, disambiguation, gender, ethnicity, country, eye_color, hair_color, height, cup_size, band_size, hip_size, waist_size, breast_type, career_start_year, career_end_year, created_at, updated_at, deleted, birthdate, deathdate, genitals, penis_length, weight FROM performers WHERE id = ANY($1::UUID[])
 `
