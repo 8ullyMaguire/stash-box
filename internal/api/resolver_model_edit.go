@@ -231,9 +231,14 @@ func (r *editResolver) Destructive(ctx context.Context, obj *models.Edit) (bool,
 }
 
 func (r *editResolver) Updatable(ctx context.Context, obj *models.Edit) (bool, error) {
+	// ANONYMOUS GETS `false`, WHICH IS A TRUE STATEMENT. This is a FIELD resolver on Edit, so it runs
+	// whenever an edit appears in any query the viewer can reach, and `user` is nil for an anonymous one.
+	// "May this viewer edit it?" has the answer "no" when there is no viewer — as opposed to `findDrafts`,
+	// where the nil had to be an error, because that one returns DATA rather than a judgement.
+	//
+	// Returning an error instead would break the whole surrounding query for a legitimate anonymous read.
 	user := auth.GetCurrentUser(ctx)
-
-	if user.ID != obj.UserID.UUID {
+	if user == nil || user.ID != obj.UserID.UUID {
 		return false, nil
 	}
 

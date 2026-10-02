@@ -18,10 +18,22 @@ func (s *Scene) Query(ctx context.Context, input models.SceneQueryInput) ([]mode
 }
 
 func (s *Scene) QueryForPerformer(ctx context.Context, input models.SceneQueryInput, performerID *uuid.UUID) ([]models.Scene, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE HERE, not a theoretical one: with `public_access` on, every
+	// `@hasRole(READ)` query reaches this function with no user in context, and `GetCurrentUser` returns nil.
+	// The old `user.ID` therefore panicked on the first anonymous browse — confirmed against the deployed
+	// instance, whose stack named this frame.
+	//
+	// `uuid.Nil` IS THE CORRECT VALUE, not a placeholder. Every use of this ID downstream is "restrict to what
+	// THIS user can see" — favourites, own edits, own drafts — and an anonymous visitor owns none of those.
+	// The zero UUID answers "which rows belong to nobody" truthfully; a fabricated one would return an empty
+	// page and claim the visitor has nothing, which is a different and false statement.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildSceneQuery(psql, input, performerID, user.ID, false)
+	query, err := s.buildSceneQuery(psql, input, performerID, userID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -52,11 +64,17 @@ func (s *Scene) QueryCount(ctx context.Context, input models.SceneQueryInput) (i
 }
 
 func (s *Scene) QueryCountForPerformer(ctx context.Context, input models.SceneQueryInput, performerID *uuid.UUID) (int, error) {
-	user := auth.GetCurrentUser(ctx)
+	// ANONYMOUS IS A REAL CASE, for the same reason and with the same reasoning as in
+	// `QueryForPerformer` above: a browse sends the count query as well as the list, so fixing only the list
+	// would leave the panic one query away.
+	userID := uuid.Nil
+	if user := auth.GetCurrentUser(ctx); user != nil {
+		userID = user.ID
+	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-	innerQuery, err := s.buildSceneQuery(psql, input, performerID, user.ID, true)
+	innerQuery, err := s.buildSceneQuery(psql, input, performerID, userID, true)
 	if err != nil {
 		return 0, err
 	}
