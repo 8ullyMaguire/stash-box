@@ -44,6 +44,12 @@ type Querier interface {
 	// write for a row that was never created. Failing loudly is the right behaviour for
 	// a constraint violation: it is a programming error, not a user error.
 	AddSiteAlternative(ctx context.Context, arg AddSiteAlternativeParams) (SiteAlternative, error)
+	// Mark a proposal applied, stamping the time the rate limit reads.
+	//
+	// applied_at is set from NOW() rather than passed in, so a caller with a skewed clock cannot
+	// write an application time outside its own rate-limit window -- which would let one
+	// proposer reset their own limit by supplying an old timestamp.
+	ApplyThemeProposal(ctx context.Context, id int64) (InstanceThemeProposal, error)
 	// Applies one event's effect to the rollup, creating the row if absent.
 	//
 	// The totals are incremented rather than recomputed by replaying events, so
@@ -107,6 +113,15 @@ type Querier interface {
 	// one).
 	ClearDownvoteEditNotifications(ctx context.Context, id uuid.UUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
+	// Guard 4's seat cap.
+	//
+	// Counts ALL rows rather than filtering on term_ends_at, which looks wrong until you read
+	// the guard: TermLength bounds a delegation's life, and an expired one still occupies its
+	// seat until an admin renews or removes it. Counting only unexpired rows would let the cap be
+	// sidestepped by waiting terms out -- every expired delegate holding a seat that a new one
+	// could then take, so the cap would bound nobody. The Go guard decides expiry against its
+	// injected clock; this query is the seat count.
+	CountActiveThemeDelegations(ctx context.Context) (int64, error)
 	// How much this instance has placed, for the capacity path.
 	CountAllocationsForInstance(ctx context.Context, instanceID uuid.UUID) (int64, error)
 	// The count of items a quest holds, used to refuse authoring more than the
@@ -176,6 +191,9 @@ type Querier interface {
 	CountScenesByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]CountScenesByPerformerIdsRow, error)
 	// For the "N alternatives" badge on a site card.
 	CountSiteAlternatives(ctx context.Context, siteID uuid.UUID) (int, error)
+	// Rows for one action, newest first -- how an operator reads "did this admin veto anything
+	// unusual" without paging the whole trail.
+	CountThemeAuditEntriesFor(ctx context.Context, arg CountThemeAuditEntriesForParams) (InstanceThemeAudit, error)
 	CountUnreadNotificationsByUserGroupedByType(ctx context.Context, userID uuid.UUID) ([]CountUnreadNotificationsByUserGroupedByTypeRow, error)
 	// How many distinct days a user has ever been active. Backs "active N days",
 	// which is a lifetime total and does not decay, unlike the streak.
@@ -447,6 +465,31 @@ type Querier interface {
 	CreateTagEdit(ctx context.Context, arg CreateTagEditParams) error
 	// Tag redirects
 	CreateTagRedirect(ctx context.Context, arg CreateTagRedirectParams) error
+	// Append to the trail SPEC 7.25.5 guard 7 requires.
+	//
+	// user_id is nullable and ON DELETE SET NULL: an audit row must SURVIVE the user it
+	// describes. Cascading the delete would erase exactly the rows that record what a departing
+	// user did, which is the opposite of what an audit trail is for.
+	//
+	// data is JSONB because AuditEntry.Data is a free-form map in Go; the closed CHECK on
+	// `action` is what keeps the vocabulary honest, and a test asserts the CHECK and the Go
+	// consts agree.
+	CreateThemeAuditEntry(ctx context.Context, arg CreateThemeAuditEntryParams) (InstanceThemeAudit, error)
+	// SPEC §7.25.5: the queries behind the theme's governance state.
+	//
+	// Migration 112 created the four tables; these are the only way they are read and written.
+	// Every comment here explains a NON-OBVIOUS decision rather than restating the SQL, because a
+	// comment that repeats the query is a comment nobody reads and the wrong one to consult.
+	// Record a pending change to the theme.
+	//
+	// The diff is passed as JSONB rather than assembled from a child table: the guards reason
+	// about the DELTA per taste key, and the key vocabulary belongs to elo.taste rather than to
+	// this schema. Adding a taste key must not be a migration.
+	//
+	// version is the theme version this proposes to BECOME, which is not necessarily current
+	// version + 1 -- an admin may have applied a change while this proposal sat in its timelock,
+	// and Apply checks that the base is still current before writing.
+	CreateThemeProposal(ctx context.Context, arg CreateThemeProposalParams) (InstanceThemeProposal, error)
 	// User queries
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateUserImageTypeGroupPreferences(ctx context.Context, arg []CreateUserImageTypeGroupPreferencesParams) (int64, error)
@@ -508,6 +551,13 @@ type Querier interface {
 	// There is no FK from anonymity_settings to users (a fully anonymous user has no
 	// account), so the user-deletion path cannot rely on a cascade and calls this.
 	DeleteAnonymitySettings(ctx context.Context, userID uuid.UUID) error
+	// Housekeeping: applied proposals older than the retention window.
+	//
+	// NOT the audit trail. instance_theme_audit is the record SPEC 7.25.5 guard 7 requires, and
+	// this deletes only the working proposals table. The distinction matters -- an operator who
+	// reads "we keep the theme's history" means the audit table, and pruning proposals must not
+	// silently become pruning history.
+	DeleteAppliedThemeProposalsBefore(ctx context.Context, before pgtype.Timestamptz) (int64, error)
 	// Removing a stance is NOT the same as rejecting: with no policy the attestor is
 	// simply not honoured (ErrNoPolicy), which is indistinguishable in effect from
 	// rejection but is a different recorded fact. Retained because an operator should
@@ -601,6 +651,9 @@ type Querier interface {
 	// merged. Merging a recomputed vector into an existing one would double-count
 	// every feature.
 	DeleteTasteVector(ctx context.Context, userID uuid.UUID) error
+	// Revoke a seat (guard 4). Returns the number of rows so the caller can tell a revocation
+	// from a revoke of someone who held nothing.
+	DeleteThemeDelegation(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteUser(ctx context.Context, id uuid.UUID) error
 	DeleteUserImageTypeGroupPreferences(ctx context.Context, userID uuid.UUID) error
 	DeleteUserImageTypePreferences(ctx context.Context, userID uuid.UUID) error
@@ -866,6 +919,13 @@ type Querier interface {
 	GetBountyPricingAudit(ctx context.Context, questID uuid.UUID) (BountyPricingAudit, error)
 	GetChildStudios(ctx context.Context, parentStudioID uuid.NullUUID) ([]Studio, error)
 	GetCollageForScene(ctx context.Context, sceneID uuid.UUID) (Collage, error)
+	// The theme in force: the highest version.
+	//
+	// NOT ORDER BY id DESC. The two usually agree, and they stop agreeing the moment a version
+	// is applied and then a correction is recorded against an earlier one -- and the instance's
+	// live theme is the highest VERSION, because that is the semantic. Ordering by id would return
+	// the correction and silently un-apply the version.
+	GetCurrentTheme(ctx context.Context) (InstanceTheme, error)
 	GetEditComments(ctx context.Context, editID uuid.UUID) ([]EditComment, error)
 	GetEditCommentsByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]EditComment, error)
 	GetEditPerformerAliases(ctx context.Context, id uuid.UUID) ([]string, error)
@@ -1092,7 +1152,21 @@ type Querier interface {
 	GetTagAliases(ctx context.Context, tagID uuid.UUID) ([]string, error)
 	GetTagCategoriesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]TagCategory, error)
 	GetTasteVector(ctx context.Context, userID uuid.UUID) (TasteVector, error)
+	// One user's delegation, for the guards that check expiry.
+	GetThemeDelegation(ctx context.Context, userID uuid.UUID) (InstanceThemeDelegation, error)
+	// One proposal by id, for the apply and veto paths.
+	GetThemeProposal(ctx context.Context, id int64) (InstanceThemeProposal, error)
 	GetUnorganizedImageCount(ctx context.Context, arg GetUnorganizedImageCountParams) (int64, error)
+	// One user's slider.
+	//
+	// The COALESCE is the no-row case: a user who has never touched the slider has no row, and
+	// the spec's resting position is config.GetThemeDefault's. Returning the column default here
+	// instead would be a second source for the same default -- the migration's own test asserts
+	// the two agree, because a mismatch makes the slider depend on whether a row exists.
+	// COALESCE over a LEFT JOIN on the primary key, which is shorter than the UNION ALL the first
+	// version used and cannot disagree with it. The fallback arrives as a parameter because the
+	// resting position is config.GetThemeDefault's value and this query must not know what it is.
+	GetUserGravityPreference(ctx context.Context, arg GetUserGravityPreferenceParams) (float64, error)
 	GetUserImageTypeGroupPreferences(ctx context.Context, userID uuid.UUID) ([]string, error)
 	// User preferences
 	GetUserImageTypePreferences(ctx context.Context, userID uuid.UUID) ([]string, error)
@@ -1150,6 +1224,13 @@ type Querier interface {
 	ListAllocationsByScore(ctx context.Context, limit int32) ([]StorageAllocation, error)
 	// The audit read: what has this instance placed, newest first.
 	ListAllocationsForInstance(ctx context.Context, instanceID uuid.UUID) ([]StorageAllocation, error)
+	// Guard 2's rate-limit read: this proposer's applications inside the window.
+	//
+	// `applied` is in the WHERE as well as riding the partial index, for the same reason. The
+	// caller supplies the window boundary rather than this query naming a duration, because the
+	// window is operator policy in Limits.RateWindow and duplicating it here would give the
+	// guard two sources of truth.
+	ListAppliedProposalsInWindow(ctx context.Context, arg ListAppliedProposalsInWindowParams) ([]InstanceThemeProposal, error)
 	// Every stance this receiver has taken, for the operator surface that makes an
 	// unauthenticated attestation chain visible rather than silent.
 	ListAttestationPolicies(ctx context.Context, receiverInstanceID uuid.UUID) ([]AttestationPolicy, error)
@@ -1287,6 +1368,12 @@ type Querier interface {
 	// The partial index on status='open' covers exactly this, so the filter is not
 	// costing a scan of solved and abandoned queries.
 	ListOpenIdentificationQueries(ctx context.Context, limit int32) ([]IdentificationQuery, error)
+	// The admin's veto queue: proposals that are neither applied nor vetoed.
+	//
+	// The WHERE repeats the partial index's predicate exactly. That is deliberate -- the index is
+	// partial on `NOT applied AND NOT vetoed`, so a query that did not match it would fall back
+	// to a sequential scan while the index sat there looking correct.
+	ListOpenThemeProposals(ctx context.Context) ([]InstanceThemeProposal, error)
 	//
 	// "Which fields on this entity are already well covered?" -- the authoring surface's reason
 	// to suggest a LOW price, and the reason a curator is told before they claim a quest that
@@ -1371,6 +1458,17 @@ type Querier interface {
 	// the biggest backer is first and two equal backers are still ordered.
 	ListStorageContributionsForScene(ctx context.Context, sceneID uuid.NullUUID) ([]StorageContribution, error)
 	ListStorageContributors(ctx context.Context) ([]StorageContribution, error)
+	// The trail, newest first. Backs the admin's view and SPEC 7.26 phase E's CSV export.
+	ListThemeAuditEntries(ctx context.Context, limitCount int32) ([]InstanceThemeAudit, error)
+	// The admin's view of who currently holds a seat.
+	ListThemeDelegations(ctx context.Context) ([]InstanceThemeDelegation, error)
+	// The theme's version history (migration 111's table), newest first.
+	//
+	// DISTINCT ON (version) because instance_theme is append-only by version and a re-applied
+	// version would otherwise appear twice in a history view. Ordered version DESC then id DESC
+	// so the DISTINCT ON picks the most recent row for each version -- the ordering inside
+	// DISTINCT ON is load-bearing, not cosmetic.
+	ListThemeVersions(ctx context.Context) ([]InstanceTheme, error)
 	// The pool a collage generation samples from.
 	//
 	// Excludes snapshots already committed to a collage. On a REgeneration the old
@@ -1844,6 +1942,19 @@ type Querier interface {
 	// accidental side effect of the other.
 	SetReviewVerified(ctx context.Context, arg SetReviewVerifiedParams) (Review, error)
 	SetScenePerformerAlias(ctx context.Context, arg SetScenePerformerAliasParams) error
+	// The user's own slider (SPEC 7.25.6).
+	//
+	// NOT clamped here, and that is a decision rather than an omission. A SQL clamp function does
+	// not exist in any migration (verified: no CREATE FUNCTION matches), and the first version of
+	// this query invented one via sqlc.fn('clamp'), which sqlc correctly rejected. Clamping belongs
+	// in Go for two reasons. config.ClampThemeShare is the single definition, and this query is a
+	// second enforcement point that would have to track it. And the column CHECK already refuses an
+	// out-of-range write, so a caller that skipped the accessor gets an ERROR rather than a
+	// silently clamped row -- which is the better failure for a slider, where the user is about to
+	// see the value they set.
+	//
+	// ON CONFLICT DO UPDATE so moving the slider is one statement and cannot race two writes.
+	SetUserGravityPreference(ctx context.Context, arg SetUserGravityPreferenceParams) (UserGravityPreference, error)
 	// The level is written by the service after deriving it from the thresholds,
 	// never by the database. The curve is a product decision and belongs in Go,
 	// where it can be changed without a migration.
@@ -2013,11 +2124,23 @@ type Querier interface {
 	// key, the DO UPDATE never runs, and every revision inserts another row.
 	UpsertStorageContribution(ctx context.Context, arg UpsertStorageContributionParams) (StorageContribution, error)
 	UpsertTasteVector(ctx context.Context, arg UpsertTasteVectorParams) (TasteVector, error)
+	// Grant or renew a delegation (guard 4).
+	//
+	// ON CONFLICT DO UPDATE rather than insert-then-find-the-duplicate, because user_id is the
+	// primary key specifically so a renewal is one statement. A read-then-write would race two
+	// concurrent grants into two seats for one person.
+	UpsertThemeDelegation(ctx context.Context, arg UpsertThemeDelegationParams) (InstanceThemeDelegation, error)
 	// The scene-tied counterpart. A separate query rather than a UNION because
 	// Postgres cannot infer a partial index's predicate: ON CONFLICT needs the exact
 	// WHERE clause of the index it targets, and the two indexes differ only in that
 	// clause.
 	UpsertTiedStorageContribution(ctx context.Context, arg UpsertTiedStorageContributionParams) (StorageContribution, error)
+	// The admin's veto (guard 3).
+	//
+	// The `AND NOT vetoed` makes a second veto a no-op returning no rows rather than an error,
+	// so a double-click cannot overwrite the first reason. An empty return is the caller's
+	// signal that there was nothing to veto.
+	VetoThemeProposal(ctx context.Context, arg VetoThemeProposalParams) (InstanceThemeProposal, error)
 	// One vote. The composite primary key on the vote table is the rule: a second
 	// vote is a constraint violation rather than a silently doubled tally.
 	VoteForIdentificationCandidate(ctx context.Context, arg VoteForIdentificationCandidateParams) error
