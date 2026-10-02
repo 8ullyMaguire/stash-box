@@ -2,6 +2,8 @@ package draft
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/gofrs/uuid"
@@ -271,4 +273,87 @@ func (s *Draft) DeleteExpired(ctx context.Context) error {
 	return s.withTxn(func(tx *queries.Queries) error {
 		return tx.DeleteExpiredDrafts(ctx, config.GetDraftTimeLimit())
 	})
+}
+
+// UpdateSceneDraft rewrites an existing scene draft in place -- the write half of autosave.
+//
+// Drafts predate this: they were written once and read once, so `SubmitScene` minted a fresh id every
+// call and ignored `input.id`. That is correct for a submission and wrong for an autosave, which
+// re-sends the same draft every few seconds. Without this, a form left open for an hour leaves a
+// dozen near-identical rows and `findDrafts` returns all of them.
+//
+// THREE THINGS THIS DELIBERATELY DOES NOT DO:
+//
+//   - It does NOT extend the draft's life, and there is no `updated_at` column to move instead.
+//     `created_at` stays put, because `DeleteExpiredDrafts` and `Draft.expires` both key on it.
+//     Bumping it on save would mean a repeatedly-saved draft never expires, which is the exact case
+//     autosave creates and would quietly disable the retention policy that exists to clean up
+//     abandoned drafts. Adding `updated_at` is not an option here: `ALTER TABLE drafts` is the one
+//     statement sqlc cannot resolve in this schema, and it blocks `sqlc generate` and so the build.
+//     The cost is a missing last-saved timestamp; the benefit is the retention sweep keeps working.
+//   - It does NOT report a cross-user attempt as an error. `UpdateDraft` carries `user_id` in its
+//     predicate, so a row the caller does not own simply does not match; this falls through to
+//     creating a fresh draft. An error would be a usable oracle -- "that id exists but is not yours"
+//     enumerates real ids, and autosave would probe for it on a timer.
+//   - It does NOT need a transaction. The fallback is a single INSERT and the fast path a single
+//     UPDATE, and a draft losing one autosave is recoverable by the next one.
+func (s *Draft) UpdateSceneDraft(ctx context.Context, draftID uuid.UUID, input models.SceneDraftInput) (*models.DraftSubmissionStatus, error) {
+	user := auth.GetCurrentUser(ctx)
+	if user == nil {
+		return nil, fmt.Errorf("unauthorized")
+	}
+
+	// Resolve the same way SubmitScene does, so an autosave and a submit store the same shape of
+	// payload. If these two ever diverged, a client restoring an autosaved draft would get back data
+	// the submit path cannot read -- a failure that only shows up in the field, days later.
+	data := converter.SceneDraftInputToSceneDraft(input)
+	if len(input.Tags) > 0 {
+		tags, err := s.resolveTags(ctx, input.Tags)
+		if err != nil {
+			return nil, err
+		}
+		data.Tags = tags
+	}
+	// The URL field is deprecated in favour of `urls`, but a client restoring an old autosave may
+	// still send it, and dropping it here would lose a URL the user typed.
+	if input.URL != nil {
+		data.URLs = []string{*input.URL}
+	}
+
+	payload, err := utils.ToJSON(data)
+	if err != nil {
+		return nil, err
+	}
+
+	// The update carries the caller's user id in the WHERE clause, so ownership is enforced by the
+	// database rather than trusted from Go. Zero rows here is the normal, non-exceptional path when
+	// the id is not the caller's or is simply gone.
+	updated, err := s.queries.UpdateDraft(ctx, queries.UpdateDraftParams{
+		ID:     draftID,
+		UserID: user.ID,
+		Data:   payload,
+	})
+	if err == nil {
+		status := models.DraftSubmissionStatus{ID: &updated.ID}
+		return &status, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	// The draft is gone, or was never the caller's. Either way the client needs something to keep
+	// saving, so create a new one rather than failing a form the user is in the middle of editing.
+	newID, err := uuid.NewV7()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.queries.CreateDraft(ctx, queries.CreateDraftParams{
+		ID:     newID,
+		UserID: user.ID,
+		Type:   models.TargetTypeEnumScene.String(),
+		Data:   payload,
+	}); err != nil {
+		return nil, err
+	}
+	return &models.DraftSubmissionStatus{ID: &newID}, nil
 }

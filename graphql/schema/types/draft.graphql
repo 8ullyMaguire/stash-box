@@ -20,3 +20,26 @@ type Draft {
 }
 
 union DraftData = SceneDraft | PerformerDraft
+extend type Mutation {
+  """
+  Rewrite one of the caller's existing scene drafts in place -- the write half of autosave
+  (SPEC §7.26 phase B).
+
+  Takes the draft's `id` and a fresh payload, and returns the id to keep saving. Pass the same `id`
+  on every save: that is what makes this an autosave rather than a second submission.
+
+  Use `findDrafts` to recover ids after a reload. A client that has lost track of its draft id can
+  call this with any id and keep working -- an unknown, expired, or not-yours id yields a NEW draft
+  rather than an error, so autosave firing on a timer can never fail a form the user is in the
+  middle of editing.
+
+  Deliberately does NOT extend the draft's lifetime. `Draft.created` stays when the draft was started
+  and `Draft.expires` still counts from there, so a draft saved repeatedly still expires on schedule and
+  the retention sweep keeps working. The last-saved time is `updated` on the draft.
+
+  A draft belonging to another user is never modified. The `id` being unknown and the `id` being
+  someone else's are answered identically, on purpose: distinguishing them would let a caller
+  enumerate which draft ids are real.
+  """
+  updateSceneDraft(id: ID!, input: SceneDraftInput!): DraftSubmissionStatus! @hasRole(role: READ)
+}

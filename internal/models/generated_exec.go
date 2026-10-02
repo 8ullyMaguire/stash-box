@@ -601,6 +601,7 @@ type ComplexityRoot struct {
 		UpdateEditComment                 func(childComplexity int, input UpdateEditCommentInput) int
 		UpdateImageTypePreferences        func(childComplexity int, input ImageTypePreferencesInput) int
 		UpdateNotificationSubscriptions   func(childComplexity int, subscriptions []NotificationEnum) int
+		UpdateSceneDraft                  func(childComplexity int, id uuid.UUID, input SceneDraftInput) int
 		UserCreate                        func(childComplexity int, input UserCreateInput) int
 		UserDestroy                       func(childComplexity int, input UserDestroyInput) int
 		UserUpdate                        func(childComplexity int, input UserUpdateInput) int
@@ -1392,6 +1393,7 @@ type MutationResolver interface {
 	MarkNotificationsRead(ctx context.Context, notification *MarkNotificationReadInput) (bool, error)
 	UpdateNotificationSubscriptions(ctx context.Context, subscriptions []NotificationEnum) (bool, error)
 	UpdateImageTypePreferences(ctx context.Context, input ImageTypePreferencesInput) (bool, error)
+	UpdateSceneDraft(ctx context.Context, id uuid.UUID, input SceneDraftInput) (*DraftSubmissionStatus, error)
 	VoteElo(ctx context.Context, input EloVoteInput) (*EloVoteResult, error)
 	FederationPeerCreate(ctx context.Context, input FederationPeerCreateInput) (*FederationPeer, error)
 	FederationPeerUpdate(ctx context.Context, input FederationPeerUpdateInput) (*FederationPeer, error)
@@ -4245,6 +4247,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateNotificationSubscriptions(childComplexity, args["subscriptions"].([]NotificationEnum)), true
+	case "Mutation.updateSceneDraft":
+		if e.ComplexityRoot.Mutation.UpdateSceneDraft == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateSceneDraft_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateSceneDraft(childComplexity, args["id"].(uuid.UUID), args["input"].(SceneDraftInput)), true
 	case "Mutation.userCreate":
 		if e.ComplexityRoot.Mutation.UserCreate == nil {
 			break
@@ -8107,6 +8120,29 @@ type Draft {
 }
 
 union DraftData = SceneDraft | PerformerDraft
+extend type Mutation {
+  """
+  Rewrite one of the caller's existing scene drafts in place -- the write half of autosave
+  (SPEC §7.26 phase B).
+
+  Takes the draft's ` + "`" + `id` + "`" + ` and a fresh payload, and returns the id to keep saving. Pass the same ` + "`" + `id` + "`" + `
+  on every save: that is what makes this an autosave rather than a second submission.
+
+  Use ` + "`" + `findDrafts` + "`" + ` to recover ids after a reload. A client that has lost track of its draft id can
+  call this with any id and keep working -- an unknown, expired, or not-yours id yields a NEW draft
+  rather than an error, so autosave firing on a timer can never fail a form the user is in the
+  middle of editing.
+
+  Deliberately does NOT extend the draft's lifetime. ` + "`" + `Draft.created` + "`" + ` stays when the draft was started
+  and ` + "`" + `Draft.expires` + "`" + ` still counts from there, so a draft saved repeatedly still expires on schedule and
+  the retention sweep keeps working. The last-saved time is ` + "`" + `updated` + "`" + ` on the draft.
+
+  A draft belonging to another user is never modified. The ` + "`" + `id` + "`" + ` being unknown and the ` + "`" + `id` + "`" + ` being
+  someone else's are answered identically, on purpose: distinguishing them would let a caller
+  enumerate which draft ids are real.
+  """
+  updateSceneDraft(id: ID!, input: SceneDraftInput!): DraftSubmissionStatus! @hasRole(role: READ)
+}
 `, BuiltIn: false},
 	{Name: "../../graphql/schema/types/edit.graphql", Input: `enum OperationEnum {
     CREATE
@@ -15089,6 +15125,28 @@ func (ec *executionContext) field_Mutation_updateNotificationSubscriptions_args(
 		return nil, err
 	}
 	args["subscriptions"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateSceneDraft_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (uuid.UUID, error) {
+			return ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (SceneDraftInput, error) {
+			return ec.unmarshalNSceneDraftInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐSceneDraftInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
 	return args, nil
 }
 
@@ -27391,6 +27449,68 @@ func (ec *executionContext) fieldContext_Mutation_updateImageTypePreferences(ctx
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_updateImageTypePreferences_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateSceneDraft(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateSceneDraft(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateSceneDraft(ctx, fc.Args["id"].(uuid.UUID), fc.Args["input"].(SceneDraftInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *DraftSubmissionStatus
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *DraftSubmissionStatus
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *DraftSubmissionStatus) graphql.Marshaler {
+			return ec.marshalNDraftSubmissionStatus2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐDraftSubmissionStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateSceneDraft(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DraftSubmissionStatus(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateSceneDraft_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -56004,6 +56124,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "updateImageTypePreferences":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_updateImageTypePreferences(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateSceneDraft":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateSceneDraft(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
