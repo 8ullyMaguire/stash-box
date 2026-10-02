@@ -772,6 +772,10 @@ func (s *Scene) FindExistingScenes(ctx context.Context, input models.QueryExisti
 		Hashes:   hashes,
 		Title:    input.Title,
 		StudioID: studioID,
+		// Passed through as submitted. The QUERY does the precision comparison, because it is the
+		// only place that can see the stored value's precision as well as the submitted one --
+		// deciding it here would mean re-implementing the comparison against a value we do not have.
+		Date: input.Date,
 	})
 
 	return converter.ScenesToModels(scenes), err

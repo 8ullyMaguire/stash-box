@@ -10627,6 +10627,18 @@ input SceneDraftInput {
 input QueryExistingSceneInput {
   title: String
   studio_id: ID
+  """
+  The scene date, which REFINES the title+studio match when supplied.
+
+  A partial date is a full answer: ` + "`" + `2024` + "`" + `, ` + "`" + `2024-06` + "`" + ` and ` + "`" + `2024-06-01` + "`" + ` are all accepted, and two
+  values agree when they match to the SHORTER of their precisions. So a submitter who knows only
+  the year still matches a row recorded with the full date.
+
+  Omitting it leaves the check exactly as strong as it was -- title plus studio -- which is the
+  right degradation for a caller who does not know the date. A date alone is never enough to call
+  something a duplicate; that would match every film released that day.
+  """
+  date: String
   fingerprints: [FingerprintInput!]!
 }
 
@@ -47331,7 +47343,7 @@ func (ec *executionContext) unmarshalInputQueryExistingSceneInput(ctx context.Co
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"title", "studio_id", "fingerprints"}
+	fieldsInOrder := [...]string{"title", "studio_id", "date", "fingerprints"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -47352,6 +47364,13 @@ func (ec *executionContext) unmarshalInputQueryExistingSceneInput(ctx context.Co
 				return it, err
 			}
 			it.StudioID = data
+		case "date":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("date"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Date = data
 		case "fingerprints":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fingerprints"))
 			data, err := ec.unmarshalNFingerprintInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐFingerprintInputᚄ(ctx, v)

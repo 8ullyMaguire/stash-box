@@ -803,6 +803,39 @@ type Querier interface {
 	FindEdit(ctx context.Context, id uuid.UUID) (Edit, error)
 	FindEditComment(ctx context.Context, id uuid.UUID) (EditComment, error)
 	FindExistingPerformers(ctx context.Context, arg FindExistingPerformersParams) ([]Performer, error)
+	// The pre-submit duplicate check (SPEC 7.26 phase B). Two independent routes, OR'd, because an
+	// author submitting a duplicate knows ONE of these and rarely both.
+	//
+	// ON THE DATE TERM. `scenes.date` is TEXT -- migration 42 converted it from `date` so a PARTIAL date
+	// could be stored -- so this is a string comparison on values whose precision is the submitter's
+	// knowledge rather than a property of the date. Plain equality would miss the exact case the check
+	// exists for: one author knows the year, another the full date, and `2024-06-01` does not equal
+	// `2024-06`.
+	//
+	// So the two agree to the SHORTER of their precisions: `LEFT(a, LENGTH(shorter))` on both sides.
+	// `2024-06-01` and `2024-06` agree to the month; `2024-06-01` and `2024-07-01` do not agree at all.
+	// The same year alone is NOT enough -- that would call two different films of one year duplicates,
+	// and a false merge is the expensive error here.
+	//
+	// The date REFINES the title+studio route rather than standing as a third OR branch, because a date
+	// is not an identifier: "same date" matches every film released that day. When the caller supplies
+	// no date the check is exactly as strong as it was before, which is the right degradation.
+	//
+	// THE `q` CTE EXISTS FOR THE CAST, and the failure it fixes is worth recording because the error
+	// names a function that does not exist rather than a cast in the wrong place.
+	// `LENGTH(sqlc.narg('date')::text)` is parsed as `LENGTH($3)`: the cast attaches to the PARAMETER,
+	// not to the function's argument, so Postgres resolves length(integer) and fails. Binding the date
+	// once in a CTE applies the cast a single time and every LENGTH and LEFT below sees text.
+	//
+	// There was a SECOND integer leak, and it is the one that actually bit. `LEAST(LENGTH(a), LENGTH(b))`
+	// already returns integer (verified: `pg_typeof(LEAST(LENGTH('abcd'::text), LENGTH('x'::text)))` is
+	// integer), so wrapping THAT in LENGTH() asks for the length of a number. Hence
+	// `LENGTH(LEAST(...))::int` becoming `LEAST(...)::int` -- the LEAST result IS the character count,
+	// and LEFT() wants exactly that. Measured against the live schema rather than assumed: both forms
+	// are written out here because neither reads as the fix.
+	//
+	// `NULLIF(d, '')` treats an empty-string date as "not supplied", exactly as a NULL is. A form that
+	// submits a blank field means it, not "a date of zero length".
 	FindExistingScenes(ctx context.Context, arg FindExistingScenesParams) ([]Scene, error)
 	FindImage(ctx context.Context, id uuid.UUID) (Image, error)
 	FindImageByChecksum(ctx context.Context, checksum string) (Image, error)
