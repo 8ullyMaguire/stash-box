@@ -1,0 +1,236 @@
+# Instance directory: the finder's server half (SPEC §7.25.7).
+#
+# The finder is a CLIENT-SIDE computation. The quiz's fingerprint is computed in the browser, the
+# client downloads published profiles from here, and the similarity arithmetic happens locally — so
+# the user's taste never leaves their machine to obtain a match, and there is no query here that
+# accepts it.
+#
+# That is why every type in this file is about AGGREGATES an instance publishes about itself, and
+# why there is no input anywhere that could carry a user's taste.
+#
+# DIRECTORY RULES, from §7.25.7, and each one is a refusal rather than a preference:
+#
+# - NO PAY-TO-RANK. Ordering is fit first, under rules that apply to every instance, and the
+# anti-concentration slot is a tie-break on evidence size rather than a purchasable promotion.
+# Nothing in the schema exposes a rank or a score another instance could buy.
+# - UNCERTAINTY IS STATED, NOT HIDDEN. An instance with no published profile is LISTED with
+# `hasProfile: false` and no fit, rather than omitted — omitting it would turn "I chose not to
+# share my taste" into "I do not exist", a much stronger statement than the operator made.
+# - NO SELF-DESCRIBED TASTE. `tasteProfile` is signed and computed from votes, never asserted.
+#
+# ADDITIVE, and this is the hard constraint: SPEC §1 makes this schema a public compatibility
+# surface for the Stash app. Every type and field here is NEW. No existing field changes type or
+# meaning, and nothing is widened to a union.
+
+"One self-declared capability of an instance, as a key and its raw declared value."
+type InstanceCapability {
+  """
+  The capability's key, e.g. "language", "content_policy", "access_model", "uptime".
+
+  Open by design and NOT an enum: capabilities are vocabulary an instance negotiates with peers,
+  so a closed set would make an unfamiliar-but-legitimate capability unrepresentable. This mirrors
+  `ThemeWeight.key`, and it is why this list is the honest shape for a document nothing verifies.
+  """
+  key: String!
+
+  """
+  The declared value, passed through as the instance wrote it.
+
+  A String and not a typed union: these are self-descriptions with no signature, so narrowing them
+  here would assert a validation that does not happen. The FINDER's filters are where the values
+  get interpreted, and those are typed inputs.
+  """
+  value: String!
+}
+
+"An instance in the directory, as the finder browses it."
+type InstanceDirectoryEntry {
+  "The instance's stable identifier."
+  id: ID!
+  "The instance's name, self-declared."
+  name: String!
+  """
+  A stable fingerprint for this instance, so a client can recognise one it already knows.
+
+  This is NOT the taste fingerprint. The taste fingerprint is computed in the browser and never
+  sent here; this is instance identity, and it is what §7.25.7 means by "hand over the fingerprint"
+  when a user joins in one flow.
+  """
+  fingerprint: String!
+
+  """
+  Whether this instance has PUBLISHED a signed taste profile.
+
+  False does not mean the instance is absent or invalid. It means fit cannot be computed, and a
+  client must SAY that rather than rank the instance or hide it.
+  """
+  hasProfile: Boolean!
+
+  """
+  Votes the published profile was computed from, or null when there is no profile.
+
+  Null distinguishes "no profile" from "a profile with no votes". A client needs this to decide
+  whether to show a confidence band at all.
+  """
+  sampleSize: Int
+
+  """
+  How many days ago the profile was computed, or null when there is no profile.
+
+  §7.25.7 requires uncertainty stated rather than hidden, and age is the honest bound on a
+  profile's trust: votes keep arriving, so a stale profile describes a past population. Null when
+  unknown, never 0 — 0 would claim it was computed today.
+  """
+  profileAgeDays: Int
+
+  """
+  The instance's self-declared capabilities, passed through verbatim.
+
+  NOT trustworthy, and not treated as such: language, content policy and access model are
+  self-declared by every directory in existence and there is no signature for them here. §7.25.7's
+  "signed and computed, not self-described" is about the TASTE profile specifically.
+
+  A list rather than a free-form JSON scalar, because this schema defines no JSON scalar (the
+  declared ones are Date, DateTime, Time, FingerprintHash and Upload) and `theme.graphql` sets the
+  precedent for a free-form document as a typed key/value list.
+  """
+  metadata: [InstanceCapability!]!
+
+  """
+  Why this instance fits, computed LOCALLY by the client.
+
+  Null on every entry, by design: this server does not know the visitor's taste and is not going
+  to be told, so it cannot explain a fit. The shape exists so the client has somewhere to put its
+  own arithmetic and so the explanation is a first-class part of the result rather than something
+  bolted onto a UI.
+  """
+  fit: InstanceFit
+
+  """
+  What does NOT fit about this instance, likewise computed locally.
+
+  Present, and non-null, whenever `fit` is: §7.25.7 asks for an explicit "what doesn't fit" list
+  alongside the "why it fits", and an explanation that only names strengths is an advertisement.
+  """
+  doesntFit: [InstanceFitReason!]!
+}
+
+"One term in a fit explanation, computed by the client."
+type InstanceFitReason {
+  """
+  A taste key: `tag:<uuid>`, `performer:<uuid>`, and so on — the same key space §7.25.4 uses for
+  the instance theme, so a client's own arithmetic needs no translation table.
+  """
+  key: String!
+
+  """
+  This key's weight in the visitor's taste, in [0,1].
+  """
+  weight: Float!
+
+  """
+  Whether this term supports the match or contradicts it.
+
+  A single directional weight would force a client to invent the sign, and two clients would invent
+  it differently. This is the "what doesn't fit" half of §7.25.7's pair.
+  """
+  supports: Boolean!
+}
+
+"""
+A client-computed explanation of how well an instance matches the visitor's taste.
+
+Everything here is null on every entry, because the server cannot compute any of it. It is declared
+so the explanation is part of the result TYPE rather than a client-side convention, which is what
+makes "every ranked result says why" enforceable by the schema instead of by good intentions.
+"""
+type InstanceFit {
+  """
+  Overall similarity in [0,1], computed locally.
+
+  Null when the client has not computed it — which is the state of every entry as served.
+  """
+  similarity: Float
+
+  "The keys that support the match, strongest first."
+  supports: [InstanceFitReason!]!
+
+  "The keys that contradict the match, strongest first."
+  conflicts: [InstanceFitReason!]!
+}
+
+"A page of directory entries, plus what a client needs to reason about the page."
+type InstanceDirectory {
+  """
+  The entries in this page.
+
+  Non-null and possibly empty: "nothing matched your filters" is an answer, not an error, and an
+  error here would force an error branch into every consumer's render path for the most ordinary
+  state there is.
+  """
+  entries: [InstanceDirectoryEntry!]!
+
+  "How many instances match the filters, ignoring pagination. Without it a full page is indistinguishable from everything."
+  total: Int!
+
+  """
+  How many instances exist at all.
+
+  The anti-concentration slot is relative — "a smaller community" only means something against how
+  many there are — and a client cannot derive this from a page.
+  """
+  instancesTotal: Int!
+
+  """
+  How many have published a profile.
+
+  Distinguishes "your filters matched nothing" from "the finder is broken", which an empty page
+  alone cannot.
+  """
+  publishedTotal: Int!
+}
+
+"""
+Facets to narrow the finder.
+
+Every field is optional and a null means "not filtered", which is different from "filtered to the
+zero value" — `acceptingMembers: false` is a real question ("only closed instances") while an
+absent field means "either". A non-optional boolean could not express that, and neither could a
+plain number for uptime.
+"""
+input InstanceDirectoryFilterInput {
+  "Only instances whose declared language matches, e.g. \"en\"."
+  language: String
+  "Only instances with this content policy, e.g. \"permissive\"."
+  contentPolicy: String
+  "Only instances with this access model, e.g. \"open\" or \"invite-only\"."
+  accessModel: String
+  "Only instances with this moderation style."
+  moderationStyle: String
+  "Only instances that are (or are not) accepting new members. Absent means either."
+  acceptingMembers: Boolean
+  "Only instances whose declared uptime is at least this fraction in [0,1]."
+  minUptime: Float
+  "Return at most this many entries. Capped server-side at 200; a larger request is clamped, not refused."
+  limit: Int
+  "Skip this many entries. Used with limit for paging."
+  offset: Int
+}
+
+extend type Query {
+  """
+  Browse instances by their published taste profiles (SPEC §7.25.7).
+
+  Returns the AGGREGATES each instance publishes about itself. It does not accept the visitor's
+  taste and cannot rank by fit: the client downloads the profiles and computes similarity locally,
+  so obtaining a match never requires telling this server anything.
+
+  Readable by any authenticated user. The directory is public information by design — it is a
+  list of instances and what they say about themselves — and gating it more tightly would only
+  push people to fetch it from elsewhere.
+  """
+  instanceDirectory(
+    "Narrow the listing. Every field is optional; omitted fields do not filter."
+    filters: InstanceDirectoryFilterInput
+  ): InstanceDirectory! @hasRole(role: READ)
+}

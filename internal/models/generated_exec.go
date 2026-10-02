@@ -415,6 +415,42 @@ type ComplexityRoot struct {
 		Types       func(childComplexity int) int
 	}
 
+	InstanceCapability struct {
+		Key   func(childComplexity int) int
+		Value func(childComplexity int) int
+	}
+
+	InstanceDirectory struct {
+		Entries        func(childComplexity int) int
+		InstancesTotal func(childComplexity int) int
+		PublishedTotal func(childComplexity int) int
+		Total          func(childComplexity int) int
+	}
+
+	InstanceDirectoryEntry struct {
+		DoesntFit      func(childComplexity int) int
+		Fingerprint    func(childComplexity int) int
+		Fit            func(childComplexity int) int
+		HasProfile     func(childComplexity int) int
+		ID             func(childComplexity int) int
+		Metadata       func(childComplexity int) int
+		Name           func(childComplexity int) int
+		ProfileAgeDays func(childComplexity int) int
+		SampleSize     func(childComplexity int) int
+	}
+
+	InstanceFit struct {
+		Conflicts  func(childComplexity int) int
+		Similarity func(childComplexity int) int
+		Supports   func(childComplexity int) int
+	}
+
+	InstanceFitReason struct {
+		Key      func(childComplexity int) int
+		Supports func(childComplexity int) int
+		Weight   func(childComplexity int) int
+	}
+
 	InviteKey struct {
 		Expires func(childComplexity int) int
 		ID      func(childComplexity int) int
@@ -701,6 +737,7 @@ type ComplexityRoot struct {
 		GetUnreadNotificationCount     func(childComplexity int) int
 		IdentificationQuery            func(childComplexity int, id uuid.UUID) int
 		ImageTypeGroups                func(childComplexity int, target *ImageTypeScopeEnum, includeDisabled *bool) int
+		InstanceDirectory              func(childComplexity int, filters *InstanceDirectoryFilterInput) int
 		ListOpenIdentificationQueries  func(childComplexity int, limit *int) int
 		Me                             func(childComplexity int) int
 		MyIdentificationDetectiveScore func(childComplexity int) int
@@ -1423,6 +1460,7 @@ type QueryResolver interface {
 	QueryModAudits(ctx context.Context, input ModAuditQueryInput) (*ModAuditQuery, error)
 	QueryUnorganizedImages(ctx context.Context, input UnorganizedImagesQueryInput) (*UnorganizedImagesQuery, error)
 	CountIncompleteEntities(ctx context.Context, entityType EntityType, below int) (int, error)
+	InstanceDirectory(ctx context.Context, filters *InstanceDirectoryFilterInput) (*InstanceDirectory, error)
 	EloMatchup(ctx context.Context, entityType EloEntityType) (*EloMatchup, error)
 	EloRating(ctx context.Context, entityType EloEntityType, id uuid.UUID) (*EloRating, error)
 	EloLeaderboard(ctx context.Context, entityType EloEntityType, limit *int) (*EloLeaderboard, error)
@@ -2849,6 +2887,137 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ImageTypeGroup.Types(childComplexity), true
+
+	case "InstanceCapability.key":
+		if e.ComplexityRoot.InstanceCapability.Key == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceCapability.Key(childComplexity), true
+	case "InstanceCapability.value":
+		if e.ComplexityRoot.InstanceCapability.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceCapability.Value(childComplexity), true
+
+	case "InstanceDirectory.entries":
+		if e.ComplexityRoot.InstanceDirectory.Entries == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectory.Entries(childComplexity), true
+	case "InstanceDirectory.instancesTotal":
+		if e.ComplexityRoot.InstanceDirectory.InstancesTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectory.InstancesTotal(childComplexity), true
+	case "InstanceDirectory.publishedTotal":
+		if e.ComplexityRoot.InstanceDirectory.PublishedTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectory.PublishedTotal(childComplexity), true
+	case "InstanceDirectory.total":
+		if e.ComplexityRoot.InstanceDirectory.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectory.Total(childComplexity), true
+
+	case "InstanceDirectoryEntry.doesntFit":
+		if e.ComplexityRoot.InstanceDirectoryEntry.DoesntFit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.DoesntFit(childComplexity), true
+	case "InstanceDirectoryEntry.fingerprint":
+		if e.ComplexityRoot.InstanceDirectoryEntry.Fingerprint == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.Fingerprint(childComplexity), true
+	case "InstanceDirectoryEntry.fit":
+		if e.ComplexityRoot.InstanceDirectoryEntry.Fit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.Fit(childComplexity), true
+	case "InstanceDirectoryEntry.hasProfile":
+		if e.ComplexityRoot.InstanceDirectoryEntry.HasProfile == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.HasProfile(childComplexity), true
+	case "InstanceDirectoryEntry.id":
+		if e.ComplexityRoot.InstanceDirectoryEntry.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.ID(childComplexity), true
+	case "InstanceDirectoryEntry.metadata":
+		if e.ComplexityRoot.InstanceDirectoryEntry.Metadata == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.Metadata(childComplexity), true
+	case "InstanceDirectoryEntry.name":
+		if e.ComplexityRoot.InstanceDirectoryEntry.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.Name(childComplexity), true
+	case "InstanceDirectoryEntry.profileAgeDays":
+		if e.ComplexityRoot.InstanceDirectoryEntry.ProfileAgeDays == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.ProfileAgeDays(childComplexity), true
+	case "InstanceDirectoryEntry.sampleSize":
+		if e.ComplexityRoot.InstanceDirectoryEntry.SampleSize == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceDirectoryEntry.SampleSize(childComplexity), true
+
+	case "InstanceFit.conflicts":
+		if e.ComplexityRoot.InstanceFit.Conflicts == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceFit.Conflicts(childComplexity), true
+	case "InstanceFit.similarity":
+		if e.ComplexityRoot.InstanceFit.Similarity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceFit.Similarity(childComplexity), true
+	case "InstanceFit.supports":
+		if e.ComplexityRoot.InstanceFit.Supports == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceFit.Supports(childComplexity), true
+
+	case "InstanceFitReason.key":
+		if e.ComplexityRoot.InstanceFitReason.Key == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceFitReason.Key(childComplexity), true
+	case "InstanceFitReason.supports":
+		if e.ComplexityRoot.InstanceFitReason.Supports == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceFitReason.Supports(childComplexity), true
+	case "InstanceFitReason.weight":
+		if e.ComplexityRoot.InstanceFitReason.Weight == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InstanceFitReason.Weight(childComplexity), true
 
 	case "InviteKey.expires":
 		if e.ComplexityRoot.InviteKey.Expires == nil {
@@ -4951,6 +5120,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ImageTypeGroups(childComplexity, args["target"].(*ImageTypeScopeEnum), args["include_disabled"].(*bool)), true
+	case "Query.instanceDirectory":
+		if e.ComplexityRoot.Query.InstanceDirectory == nil {
+			break
+		}
+
+		args, err := ec.field_Query_instanceDirectory_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.InstanceDirectory(childComplexity, args["filters"].(*InstanceDirectoryFilterInput)), true
 
 	case "Query.listOpenIdentificationQueries":
 		if e.ComplexityRoot.Query.ListOpenIdentificationQueries == nil {
@@ -7094,6 +7274,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputImageTypeOrderInput,
 		ec.unmarshalInputImageTypePreferencesInput,
 		ec.unmarshalInputImageUpdateInput,
+		ec.unmarshalInputInstanceDirectoryFilterInput,
 		ec.unmarshalInputIntCriterionInput,
 		ec.unmarshalInputMarkNotificationReadInput,
 		ec.unmarshalInputModAuditQueryInput,
@@ -7361,6 +7542,242 @@ extend type Query {
   enable_genital_attributes: Boolean!
 }
 `, BuiltIn: false},
+	{Name: "../../graphql/schema/types/directory.graphql", Input: `# Instance directory: the finder's server half (SPEC §7.25.7).
+#
+# The finder is a CLIENT-SIDE computation. The quiz's fingerprint is computed in the browser, the
+# client downloads published profiles from here, and the similarity arithmetic happens locally — so
+# the user's taste never leaves their machine to obtain a match, and there is no query here that
+# accepts it.
+#
+# That is why every type in this file is about AGGREGATES an instance publishes about itself, and
+# why there is no input anywhere that could carry a user's taste.
+#
+# DIRECTORY RULES, from §7.25.7, and each one is a refusal rather than a preference:
+#
+# - NO PAY-TO-RANK. Ordering is fit first, under rules that apply to every instance, and the
+# anti-concentration slot is a tie-break on evidence size rather than a purchasable promotion.
+# Nothing in the schema exposes a rank or a score another instance could buy.
+# - UNCERTAINTY IS STATED, NOT HIDDEN. An instance with no published profile is LISTED with
+# ` + "`" + `hasProfile: false` + "`" + ` and no fit, rather than omitted — omitting it would turn "I chose not to
+# share my taste" into "I do not exist", a much stronger statement than the operator made.
+# - NO SELF-DESCRIBED TASTE. ` + "`" + `tasteProfile` + "`" + ` is signed and computed from votes, never asserted.
+#
+# ADDITIVE, and this is the hard constraint: SPEC §1 makes this schema a public compatibility
+# surface for the Stash app. Every type and field here is NEW. No existing field changes type or
+# meaning, and nothing is widened to a union.
+
+"One self-declared capability of an instance, as a key and its raw declared value."
+type InstanceCapability {
+  """
+  The capability's key, e.g. "language", "content_policy", "access_model", "uptime".
+
+  Open by design and NOT an enum: capabilities are vocabulary an instance negotiates with peers,
+  so a closed set would make an unfamiliar-but-legitimate capability unrepresentable. This mirrors
+  ` + "`" + `ThemeWeight.key` + "`" + `, and it is why this list is the honest shape for a document nothing verifies.
+  """
+  key: String!
+
+  """
+  The declared value, passed through as the instance wrote it.
+
+  A String and not a typed union: these are self-descriptions with no signature, so narrowing them
+  here would assert a validation that does not happen. The FINDER's filters are where the values
+  get interpreted, and those are typed inputs.
+  """
+  value: String!
+}
+
+"An instance in the directory, as the finder browses it."
+type InstanceDirectoryEntry {
+  "The instance's stable identifier."
+  id: ID!
+  "The instance's name, self-declared."
+  name: String!
+  """
+  A stable fingerprint for this instance, so a client can recognise one it already knows.
+
+  This is NOT the taste fingerprint. The taste fingerprint is computed in the browser and never
+  sent here; this is instance identity, and it is what §7.25.7 means by "hand over the fingerprint"
+  when a user joins in one flow.
+  """
+  fingerprint: String!
+
+  """
+  Whether this instance has PUBLISHED a signed taste profile.
+
+  False does not mean the instance is absent or invalid. It means fit cannot be computed, and a
+  client must SAY that rather than rank the instance or hide it.
+  """
+  hasProfile: Boolean!
+
+  """
+  Votes the published profile was computed from, or null when there is no profile.
+
+  Null distinguishes "no profile" from "a profile with no votes". A client needs this to decide
+  whether to show a confidence band at all.
+  """
+  sampleSize: Int
+
+  """
+  How many days ago the profile was computed, or null when there is no profile.
+
+  §7.25.7 requires uncertainty stated rather than hidden, and age is the honest bound on a
+  profile's trust: votes keep arriving, so a stale profile describes a past population. Null when
+  unknown, never 0 — 0 would claim it was computed today.
+  """
+  profileAgeDays: Int
+
+  """
+  The instance's self-declared capabilities, passed through verbatim.
+
+  NOT trustworthy, and not treated as such: language, content policy and access model are
+  self-declared by every directory in existence and there is no signature for them here. §7.25.7's
+  "signed and computed, not self-described" is about the TASTE profile specifically.
+
+  A list rather than a free-form JSON scalar, because this schema defines no JSON scalar (the
+  declared ones are Date, DateTime, Time, FingerprintHash and Upload) and ` + "`" + `theme.graphql` + "`" + ` sets the
+  precedent for a free-form document as a typed key/value list.
+  """
+  metadata: [InstanceCapability!]!
+
+  """
+  Why this instance fits, computed LOCALLY by the client.
+
+  Null on every entry, by design: this server does not know the visitor's taste and is not going
+  to be told, so it cannot explain a fit. The shape exists so the client has somewhere to put its
+  own arithmetic and so the explanation is a first-class part of the result rather than something
+  bolted onto a UI.
+  """
+  fit: InstanceFit
+
+  """
+  What does NOT fit about this instance, likewise computed locally.
+
+  Present, and non-null, whenever ` + "`" + `fit` + "`" + ` is: §7.25.7 asks for an explicit "what doesn't fit" list
+  alongside the "why it fits", and an explanation that only names strengths is an advertisement.
+  """
+  doesntFit: [InstanceFitReason!]!
+}
+
+"One term in a fit explanation, computed by the client."
+type InstanceFitReason {
+  """
+  A taste key: ` + "`" + `tag:<uuid>` + "`" + `, ` + "`" + `performer:<uuid>` + "`" + `, and so on — the same key space §7.25.4 uses for
+  the instance theme, so a client's own arithmetic needs no translation table.
+  """
+  key: String!
+
+  """
+  This key's weight in the visitor's taste, in [0,1].
+  """
+  weight: Float!
+
+  """
+  Whether this term supports the match or contradicts it.
+
+  A single directional weight would force a client to invent the sign, and two clients would invent
+  it differently. This is the "what doesn't fit" half of §7.25.7's pair.
+  """
+  supports: Boolean!
+}
+
+"""
+A client-computed explanation of how well an instance matches the visitor's taste.
+
+Everything here is null on every entry, because the server cannot compute any of it. It is declared
+so the explanation is part of the result TYPE rather than a client-side convention, which is what
+makes "every ranked result says why" enforceable by the schema instead of by good intentions.
+"""
+type InstanceFit {
+  """
+  Overall similarity in [0,1], computed locally.
+
+  Null when the client has not computed it — which is the state of every entry as served.
+  """
+  similarity: Float
+
+  "The keys that support the match, strongest first."
+  supports: [InstanceFitReason!]!
+
+  "The keys that contradict the match, strongest first."
+  conflicts: [InstanceFitReason!]!
+}
+
+"A page of directory entries, plus what a client needs to reason about the page."
+type InstanceDirectory {
+  """
+  The entries in this page.
+
+  Non-null and possibly empty: "nothing matched your filters" is an answer, not an error, and an
+  error here would force an error branch into every consumer's render path for the most ordinary
+  state there is.
+  """
+  entries: [InstanceDirectoryEntry!]!
+
+  "How many instances match the filters, ignoring pagination. Without it a full page is indistinguishable from everything."
+  total: Int!
+
+  """
+  How many instances exist at all.
+
+  The anti-concentration slot is relative — "a smaller community" only means something against how
+  many there are — and a client cannot derive this from a page.
+  """
+  instancesTotal: Int!
+
+  """
+  How many have published a profile.
+
+  Distinguishes "your filters matched nothing" from "the finder is broken", which an empty page
+  alone cannot.
+  """
+  publishedTotal: Int!
+}
+
+"""
+Facets to narrow the finder.
+
+Every field is optional and a null means "not filtered", which is different from "filtered to the
+zero value" — ` + "`" + `acceptingMembers: false` + "`" + ` is a real question ("only closed instances") while an
+absent field means "either". A non-optional boolean could not express that, and neither could a
+plain number for uptime.
+"""
+input InstanceDirectoryFilterInput {
+  "Only instances whose declared language matches, e.g. \"en\"."
+  language: String
+  "Only instances with this content policy, e.g. \"permissive\"."
+  contentPolicy: String
+  "Only instances with this access model, e.g. \"open\" or \"invite-only\"."
+  accessModel: String
+  "Only instances with this moderation style."
+  moderationStyle: String
+  "Only instances that are (or are not) accepting new members. Absent means either."
+  acceptingMembers: Boolean
+  "Only instances whose declared uptime is at least this fraction in [0,1]."
+  minUptime: Float
+  "Return at most this many entries. Capped server-side at 200; a larger request is clamped, not refused."
+  limit: Int
+  "Skip this many entries. Used with limit for paging."
+  offset: Int
+}
+
+extend type Query {
+  """
+  Browse instances by their published taste profiles (SPEC §7.25.7).
+
+  Returns the AGGREGATES each instance publishes about itself. It does not accept the visitor's
+  taste and cannot rank by fit: the client downloads the profiles and computes similarity locally,
+  so obtaining a match never requires telling this server anything.
+
+  Readable by any authenticated user. The directory is public information by design — it is a
+  list of instances and what they say about themselves — and gating it more tightly would only
+  push people to fetch it from elsewhere.
+  """
+  instanceDirectory(
+    "Narrow the listing. Every field is optional; omitted fields do not filter."
+    filters: InstanceDirectoryFilterInput
+  ): InstanceDirectory! @hasRole(role: READ)
+}`, BuiltIn: false},
 	{Name: "../../graphql/schema/types/draft.graphql", Input: `type DraftSubmissionStatus {
   id: ID
 }
@@ -11681,6 +12098,78 @@ func (ec *executionContext) childFields_ImageTypeGroup(ctx context.Context, fiel
 	return nil, fmt.Errorf("no field named %q was found under type ImageTypeGroup", field.Name)
 }
 
+func (ec *executionContext) childFields_InstanceCapability(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "key":
+		return ec.fieldContext_InstanceCapability_key(ctx, field)
+	case "value":
+		return ec.fieldContext_InstanceCapability_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstanceCapability", field.Name)
+}
+
+func (ec *executionContext) childFields_InstanceDirectory(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "entries":
+		return ec.fieldContext_InstanceDirectory_entries(ctx, field)
+	case "total":
+		return ec.fieldContext_InstanceDirectory_total(ctx, field)
+	case "instancesTotal":
+		return ec.fieldContext_InstanceDirectory_instancesTotal(ctx, field)
+	case "publishedTotal":
+		return ec.fieldContext_InstanceDirectory_publishedTotal(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstanceDirectory", field.Name)
+}
+
+func (ec *executionContext) childFields_InstanceDirectoryEntry(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_InstanceDirectoryEntry_id(ctx, field)
+	case "name":
+		return ec.fieldContext_InstanceDirectoryEntry_name(ctx, field)
+	case "fingerprint":
+		return ec.fieldContext_InstanceDirectoryEntry_fingerprint(ctx, field)
+	case "hasProfile":
+		return ec.fieldContext_InstanceDirectoryEntry_hasProfile(ctx, field)
+	case "sampleSize":
+		return ec.fieldContext_InstanceDirectoryEntry_sampleSize(ctx, field)
+	case "profileAgeDays":
+		return ec.fieldContext_InstanceDirectoryEntry_profileAgeDays(ctx, field)
+	case "metadata":
+		return ec.fieldContext_InstanceDirectoryEntry_metadata(ctx, field)
+	case "fit":
+		return ec.fieldContext_InstanceDirectoryEntry_fit(ctx, field)
+	case "doesntFit":
+		return ec.fieldContext_InstanceDirectoryEntry_doesntFit(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstanceDirectoryEntry", field.Name)
+}
+
+func (ec *executionContext) childFields_InstanceFit(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "similarity":
+		return ec.fieldContext_InstanceFit_similarity(ctx, field)
+	case "supports":
+		return ec.fieldContext_InstanceFit_supports(ctx, field)
+	case "conflicts":
+		return ec.fieldContext_InstanceFit_conflicts(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstanceFit", field.Name)
+}
+
+func (ec *executionContext) childFields_InstanceFitReason(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "key":
+		return ec.fieldContext_InstanceFitReason_key(ctx, field)
+	case "weight":
+		return ec.fieldContext_InstanceFitReason_weight(ctx, field)
+	case "supports":
+		return ec.fieldContext_InstanceFitReason_supports(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InstanceFitReason", field.Name)
+}
+
 func (ec *executionContext) childFields_InviteKey(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -14530,6 +15019,20 @@ func (ec *executionContext) field_Query_imageTypeGroups_args(ctx context.Context
 		return nil, err
 	}
 	args["include_disabled"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_instanceDirectory_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "filters",
+		func(ctx context.Context, v any) (*InstanceDirectoryFilterInput, error) {
+			return ec.unmarshalOInstanceDirectoryFilterInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectoryFilterInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["filters"] = arg0
 	return args, nil
 }
 
@@ -20224,6 +20727,543 @@ func (ec *executionContext) fieldContext_ImageTypeGroup_types(_ context.Context,
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _InstanceCapability_key(ctx context.Context, field graphql.CollectedField, obj *InstanceCapability) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceCapability_key(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Key, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceCapability_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceCapability", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceCapability_value(ctx context.Context, field graphql.CollectedField, obj *InstanceCapability) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceCapability_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceCapability_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceCapability", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectory_entries(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectory_entries(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Entries, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []InstanceDirectoryEntry) graphql.Marshaler {
+			return ec.marshalNInstanceDirectoryEntry2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectoryEntryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectory_entries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstanceDirectory",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceDirectoryEntry(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InstanceDirectory_total(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectory_total(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Total, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectory_total(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectory", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectory_instancesTotal(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectory_instancesTotal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InstancesTotal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectory_instancesTotal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectory", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectory_publishedTotal(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectory) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectory_publishedTotal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PublishedTotal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectory_publishedTotal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectory", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_id(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_name(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_fingerprint(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_fingerprint(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Fingerprint, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_fingerprint(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_hasProfile(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_hasProfile(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasProfile, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_hasProfile(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_sampleSize(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_sampleSize(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SampleSize, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_sampleSize(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_profileAgeDays(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_profileAgeDays(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProfileAgeDays, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_profileAgeDays(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceDirectoryEntry", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_metadata(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_metadata(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Metadata, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []InstanceCapability) graphql.Marshaler {
+			return ec.marshalNInstanceCapability2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceCapabilityᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_metadata(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstanceDirectoryEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceCapability(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_fit(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_fit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Fit, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *InstanceFit) graphql.Marshaler {
+			return ec.marshalOInstanceFit2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFit(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_fit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstanceDirectoryEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceFit(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InstanceDirectoryEntry_doesntFit(ctx context.Context, field graphql.CollectedField, obj *InstanceDirectoryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceDirectoryEntry_doesntFit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DoesntFit, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []InstanceFitReason) graphql.Marshaler {
+			return ec.marshalNInstanceFitReason2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFitReasonᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceDirectoryEntry_doesntFit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstanceDirectoryEntry",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceFitReason(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InstanceFit_similarity(ctx context.Context, field graphql.CollectedField, obj *InstanceFit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceFit_similarity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Similarity, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceFit_similarity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceFit", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceFit_supports(ctx context.Context, field graphql.CollectedField, obj *InstanceFit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceFit_supports(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Supports, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []InstanceFitReason) graphql.Marshaler {
+			return ec.marshalNInstanceFitReason2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFitReasonᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceFit_supports(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstanceFit",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceFitReason(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InstanceFit_conflicts(ctx context.Context, field graphql.CollectedField, obj *InstanceFit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceFit_conflicts(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Conflicts, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []InstanceFitReason) graphql.Marshaler {
+			return ec.marshalNInstanceFitReason2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFitReasonᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceFit_conflicts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InstanceFit",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceFitReason(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InstanceFitReason_key(ctx context.Context, field graphql.CollectedField, obj *InstanceFitReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceFitReason_key(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Key, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceFitReason_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceFitReason", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceFitReason_weight(ctx context.Context, field graphql.CollectedField, obj *InstanceFitReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceFitReason_weight(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Weight, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceFitReason_weight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceFitReason", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _InstanceFitReason_supports(ctx context.Context, field graphql.CollectedField, obj *InstanceFitReason) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InstanceFitReason_supports(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Supports, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InstanceFitReason_supports(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InstanceFitReason", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _InviteKey_id(ctx context.Context, field graphql.CollectedField, obj *InviteKey) (ret graphql.Marshaler) {
@@ -31821,6 +32861,68 @@ func (ec *executionContext) fieldContext_Query_countIncompleteEntities(ctx conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_countIncompleteEntities_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_instanceDirectory(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_instanceDirectory(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().InstanceDirectory(ctx, fc.Args["filters"].(*InstanceDirectoryFilterInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *InstanceDirectory
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *InstanceDirectory
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *InstanceDirectory) graphql.Marshaler {
+			return ec.marshalNInstanceDirectory2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectory(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_instanceDirectory(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InstanceDirectory(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_instanceDirectory_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -43450,6 +44552,85 @@ func (ec *executionContext) unmarshalInputImageUpdateInput(ctx context.Context, 
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputInstanceDirectoryFilterInput(ctx context.Context, obj any) (InstanceDirectoryFilterInput, error) {
+	var it InstanceDirectoryFilterInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"language", "contentPolicy", "accessModel", "moderationStyle", "acceptingMembers", "minUptime", "limit", "offset"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "language":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("language"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Language = data
+		case "contentPolicy":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("contentPolicy"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ContentPolicy = data
+		case "accessModel":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("accessModel"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AccessModel = data
+		case "moderationStyle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("moderationStyle"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ModerationStyle = data
+		case "acceptingMembers":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("acceptingMembers"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AcceptingMembers = data
+		case "minUptime":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("minUptime"))
+			data, err := ec.unmarshalOFloat2ᚖfloat64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.MinUptime = data
+		case "limit":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("limit"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Limit = data
+		case "offset":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("offset"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Offset = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputIntCriterionInput(ctx context.Context, obj any) (IntCriterionInput, error) {
 	var it IntCriterionInput
 	if obj == nil {
@@ -51780,6 +52961,276 @@ func (ec *executionContext) _ImageTypeGroup(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var instanceCapabilityImplementors = []string{"InstanceCapability"}
+
+func (ec *executionContext) _InstanceCapability(ctx context.Context, sel ast.SelectionSet, obj *InstanceCapability) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, instanceCapabilityImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InstanceCapability")
+		case "key":
+			out.Values[i] = ec._InstanceCapability_key(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._InstanceCapability_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var instanceDirectoryImplementors = []string{"InstanceDirectory"}
+
+func (ec *executionContext) _InstanceDirectory(ctx context.Context, sel ast.SelectionSet, obj *InstanceDirectory) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, instanceDirectoryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InstanceDirectory")
+		case "entries":
+			out.Values[i] = ec._InstanceDirectory_entries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "total":
+			out.Values[i] = ec._InstanceDirectory_total(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "instancesTotal":
+			out.Values[i] = ec._InstanceDirectory_instancesTotal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "publishedTotal":
+			out.Values[i] = ec._InstanceDirectory_publishedTotal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var instanceDirectoryEntryImplementors = []string{"InstanceDirectoryEntry"}
+
+func (ec *executionContext) _InstanceDirectoryEntry(ctx context.Context, sel ast.SelectionSet, obj *InstanceDirectoryEntry) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, instanceDirectoryEntryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InstanceDirectoryEntry")
+		case "id":
+			out.Values[i] = ec._InstanceDirectoryEntry_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._InstanceDirectoryEntry_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fingerprint":
+			out.Values[i] = ec._InstanceDirectoryEntry_fingerprint(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hasProfile":
+			out.Values[i] = ec._InstanceDirectoryEntry_hasProfile(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sampleSize":
+			out.Values[i] = ec._InstanceDirectoryEntry_sampleSize(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "profileAgeDays":
+			out.Values[i] = ec._InstanceDirectoryEntry_profileAgeDays(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "metadata":
+			out.Values[i] = ec._InstanceDirectoryEntry_metadata(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fit":
+			out.Values[i] = ec._InstanceDirectoryEntry_fit(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "doesntFit":
+			out.Values[i] = ec._InstanceDirectoryEntry_doesntFit(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var instanceFitImplementors = []string{"InstanceFit"}
+
+func (ec *executionContext) _InstanceFit(ctx context.Context, sel ast.SelectionSet, obj *InstanceFit) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, instanceFitImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InstanceFit")
+		case "similarity":
+			out.Values[i] = ec._InstanceFit_similarity(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "supports":
+			out.Values[i] = ec._InstanceFit_supports(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "conflicts":
+			out.Values[i] = ec._InstanceFit_conflicts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var instanceFitReasonImplementors = []string{"InstanceFitReason"}
+
+func (ec *executionContext) _InstanceFitReason(ctx context.Context, sel ast.SelectionSet, obj *InstanceFitReason) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, instanceFitReasonImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InstanceFitReason")
+		case "key":
+			out.Values[i] = ec._InstanceFitReason_key(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "weight":
+			out.Values[i] = ec._InstanceFitReason_weight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "supports":
+			out.Values[i] = ec._InstanceFitReason_supports(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var inviteKeyImplementors = []string{"InviteKey"}
 
 func (ec *executionContext) _InviteKey(ctx context.Context, sel ast.SelectionSet, obj *InviteKey) graphql.Marshaler {
@@ -55798,6 +57249,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_countIncompleteEntities(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "instanceDirectory":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_instanceDirectory(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -63786,6 +65259,76 @@ func (ec *executionContext) unmarshalNImageUpdateInput2githubᚗcomᚋstashapp�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNInstanceCapability2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceCapability(ctx context.Context, sel ast.SelectionSet, v InstanceCapability) graphql.Marshaler {
+	return ec._InstanceCapability(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNInstanceCapability2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceCapabilityᚄ(ctx context.Context, sel ast.SelectionSet, v []InstanceCapability) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNInstanceCapability2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceCapability(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNInstanceDirectory2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectory(ctx context.Context, sel ast.SelectionSet, v *InstanceDirectory) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._InstanceDirectory(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNInstanceDirectoryEntry2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectoryEntry(ctx context.Context, sel ast.SelectionSet, v InstanceDirectoryEntry) graphql.Marshaler {
+	return ec._InstanceDirectoryEntry(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNInstanceDirectoryEntry2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectoryEntryᚄ(ctx context.Context, sel ast.SelectionSet, v []InstanceDirectoryEntry) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNInstanceDirectoryEntry2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectoryEntry(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNInstanceFitReason2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFitReason(ctx context.Context, sel ast.SelectionSet, v InstanceFitReason) graphql.Marshaler {
+	return ec._InstanceFitReason(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNInstanceFitReason2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFitReasonᚄ(ctx context.Context, sel ast.SelectionSet, v []InstanceFitReason) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNInstanceFitReason2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFitReason(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalNInt2int(ctx context.Context, v any) (int, error) {
 	res, err := graphql.UnmarshalInt(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -66159,6 +67702,21 @@ func (ec *executionContext) marshalOImageTypeScopeEnum2ᚖgithubᚗcomᚋstashap
 		return graphql.Null
 	}
 	return v
+}
+
+func (ec *executionContext) unmarshalOInstanceDirectoryFilterInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceDirectoryFilterInput(ctx context.Context, v any) (*InstanceDirectoryFilterInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputInstanceDirectoryFilterInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOInstanceFit2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐInstanceFit(ctx context.Context, sel ast.SelectionSet, v *InstanceFit) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._InstanceFit(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOInt2int(ctx context.Context, v any) (int, error) {

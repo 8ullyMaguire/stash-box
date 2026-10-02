@@ -31,6 +31,7 @@ import (
 	"github.com/stashapp/stash-box/internal/service/badge"
 	"github.com/stashapp/stash-box/internal/service/collage"
 	"github.com/stashapp/stash-box/internal/service/completion"
+	"github.com/stashapp/stash-box/internal/service/directory"
 	"github.com/stashapp/stash-box/internal/service/draft"
 	"github.com/stashapp/stash-box/internal/service/edit"
 	"github.com/stashapp/stash-box/internal/service/elo"
@@ -211,6 +212,15 @@ func (f *Factory) Recommend() (*recommend.Recommender, error) {
 		return nil, err
 	}
 	return recommend.New(f.Elo(), themeService, queries.New(f.db))
+}
+
+// Directory returns the instance finder's service (SPEC 7.25.7).
+//
+// The error propagates rather than being swallowed, like Theme() and Recommend(): a nil
+// *Service would turn a wiring mistake into a nil dereference at the first request, with
+// nothing pointing at the cause.
+func (f *Factory) Directory() (*directory.Service, error) {
+	return directory.New(queries.New(f.db))
 }
 
 // Performer returns a PerformerService instance

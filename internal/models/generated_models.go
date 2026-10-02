@@ -904,6 +904,151 @@ type ImageUpdateInput struct {
 	Date  *string         `json:"date,omitempty"`
 }
 
+// One self-declared capability of an instance, as a key and its raw declared value.
+type InstanceCapability struct {
+	// The capability's key, e.g. "language", "content_policy", "access_model", "uptime".
+	//
+	// Open by design and NOT an enum: capabilities are vocabulary an instance negotiates with peers,
+	// so a closed set would make an unfamiliar-but-legitimate capability unrepresentable. This mirrors
+	// `ThemeWeight.key`, and it is why this list is the honest shape for a document nothing verifies.
+	Key string `json:"key"`
+	// The declared value, passed through as the instance wrote it.
+	//
+	// A String and not a typed union: these are self-descriptions with no signature, so narrowing them
+	// here would assert a validation that does not happen. The FINDER's filters are where the values
+	// get interpreted, and those are typed inputs.
+	Value string `json:"value"`
+}
+
+// A page of directory entries, plus what a client needs to reason about the page.
+type InstanceDirectory struct {
+	// The entries in this page.
+	//
+	// Non-null and possibly empty: "nothing matched your filters" is an answer, not an error, and an
+	// error here would force an error branch into every consumer's render path for the most ordinary
+	// state there is.
+	Entries []InstanceDirectoryEntry `json:"entries"`
+	// How many instances match the filters, ignoring pagination. Without it a full page is indistinguishable from everything.
+	Total int `json:"total"`
+	// How many instances exist at all.
+	//
+	// The anti-concentration slot is relative — "a smaller community" only means something against how
+	// many there are — and a client cannot derive this from a page.
+	InstancesTotal int `json:"instancesTotal"`
+	// How many have published a profile.
+	//
+	// Distinguishes "your filters matched nothing" from "the finder is broken", which an empty page
+	// alone cannot.
+	PublishedTotal int `json:"publishedTotal"`
+}
+
+// An instance in the directory, as the finder browses it.
+type InstanceDirectoryEntry struct {
+	// The instance's stable identifier.
+	ID uuid.UUID `json:"id"`
+	// The instance's name, self-declared.
+	Name string `json:"name"`
+	// A stable fingerprint for this instance, so a client can recognise one it already knows.
+	//
+	// This is NOT the taste fingerprint. The taste fingerprint is computed in the browser and never
+	// sent here; this is instance identity, and it is what §7.25.7 means by "hand over the fingerprint"
+	// when a user joins in one flow.
+	Fingerprint string `json:"fingerprint"`
+	// Whether this instance has PUBLISHED a signed taste profile.
+	//
+	// False does not mean the instance is absent or invalid. It means fit cannot be computed, and a
+	// client must SAY that rather than rank the instance or hide it.
+	HasProfile bool `json:"hasProfile"`
+	// Votes the published profile was computed from, or null when there is no profile.
+	//
+	// Null distinguishes "no profile" from "a profile with no votes". A client needs this to decide
+	// whether to show a confidence band at all.
+	SampleSize *int `json:"sampleSize,omitempty"`
+	// How many days ago the profile was computed, or null when there is no profile.
+	//
+	// §7.25.7 requires uncertainty stated rather than hidden, and age is the honest bound on a
+	// profile's trust: votes keep arriving, so a stale profile describes a past population. Null when
+	// unknown, never 0 — 0 would claim it was computed today.
+	ProfileAgeDays *int `json:"profileAgeDays,omitempty"`
+	// The instance's self-declared capabilities, passed through verbatim.
+	//
+	// NOT trustworthy, and not treated as such: language, content policy and access model are
+	// self-declared by every directory in existence and there is no signature for them here. §7.25.7's
+	// "signed and computed, not self-described" is about the TASTE profile specifically.
+	//
+	// A list rather than a free-form JSON scalar, because this schema defines no JSON scalar (the
+	// declared ones are Date, DateTime, Time, FingerprintHash and Upload) and `theme.graphql` sets the
+	// precedent for a free-form document as a typed key/value list.
+	Metadata []InstanceCapability `json:"metadata"`
+	// Why this instance fits, computed LOCALLY by the client.
+	//
+	// Null on every entry, by design: this server does not know the visitor's taste and is not going
+	// to be told, so it cannot explain a fit. The shape exists so the client has somewhere to put its
+	// own arithmetic and so the explanation is a first-class part of the result rather than something
+	// bolted onto a UI.
+	Fit *InstanceFit `json:"fit,omitempty"`
+	// What does NOT fit about this instance, likewise computed locally.
+	//
+	// Present, and non-null, whenever `fit` is: §7.25.7 asks for an explicit "what doesn't fit" list
+	// alongside the "why it fits", and an explanation that only names strengths is an advertisement.
+	DoesntFit []InstanceFitReason `json:"doesntFit"`
+}
+
+// Facets to narrow the finder.
+//
+// Every field is optional and a null means "not filtered", which is different from "filtered to the
+// zero value" — `acceptingMembers: false` is a real question ("only closed instances") while an
+// absent field means "either". A non-optional boolean could not express that, and neither could a
+// plain number for uptime.
+type InstanceDirectoryFilterInput struct {
+	// Only instances whose declared language matches, e.g. "en".
+	Language *string `json:"language,omitempty"`
+	// Only instances with this content policy, e.g. "permissive".
+	ContentPolicy *string `json:"contentPolicy,omitempty"`
+	// Only instances with this access model, e.g. "open" or "invite-only".
+	AccessModel *string `json:"accessModel,omitempty"`
+	// Only instances with this moderation style.
+	ModerationStyle *string `json:"moderationStyle,omitempty"`
+	// Only instances that are (or are not) accepting new members. Absent means either.
+	AcceptingMembers *bool `json:"acceptingMembers,omitempty"`
+	// Only instances whose declared uptime is at least this fraction in [0,1].
+	MinUptime *float64 `json:"minUptime,omitempty"`
+	// Return at most this many entries. Capped server-side at 200; a larger request is clamped, not refused.
+	Limit *int `json:"limit,omitempty"`
+	// Skip this many entries. Used with limit for paging.
+	Offset *int `json:"offset,omitempty"`
+}
+
+// A client-computed explanation of how well an instance matches the visitor's taste.
+//
+// Everything here is null on every entry, because the server cannot compute any of it. It is declared
+// so the explanation is part of the result TYPE rather than a client-side convention, which is what
+// makes "every ranked result says why" enforceable by the schema instead of by good intentions.
+type InstanceFit struct {
+	// Overall similarity in [0,1], computed locally.
+	//
+	// Null when the client has not computed it — which is the state of every entry as served.
+	Similarity *float64 `json:"similarity,omitempty"`
+	// The keys that support the match, strongest first.
+	Supports []InstanceFitReason `json:"supports"`
+	// The keys that contradict the match, strongest first.
+	Conflicts []InstanceFitReason `json:"conflicts"`
+}
+
+// One term in a fit explanation, computed by the client.
+type InstanceFitReason struct {
+	// A taste key: `tag:<uuid>`, `performer:<uuid>`, and so on — the same key space §7.25.4 uses for
+	// the instance theme, so a client's own arithmetic needs no translation table.
+	Key string `json:"key"`
+	// This key's weight in the visitor's taste, in [0,1].
+	Weight float64 `json:"weight"`
+	// Whether this term supports the match or contradicts it.
+	//
+	// A single directional weight would force a client to invent the sign, and two clients would invent
+	// it differently. This is the "what doesn't fit" half of §7.25.7's pair.
+	Supports bool `json:"supports"`
+}
+
 type IntCriterionInput struct {
 	Value    int               `json:"value"`
 	Modifier CriterionModifier `json:"modifier"`
