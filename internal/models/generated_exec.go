@@ -443,6 +443,7 @@ type ComplexityRoot struct {
 		AbandonIdentificationQuery        func(childComplexity int, id uuid.UUID) int
 		ActivateNewUser                   func(childComplexity int, input ActivateNewUserInput) int
 		AmendEdit                         func(childComplexity int, input AmendEditInput) int
+		ApplyThemeProposal                func(childComplexity int, id string) int
 		ApproveEdit                       func(childComplexity int, input ApproveEditInput) int
 		CancelEdit                        func(childComplexity int, input CancelEditInput) int
 		ChangePassword                    func(childComplexity int, input UserChangePasswordInput) int
@@ -459,6 +460,7 @@ type ComplexityRoot struct {
 		GenerateInviteCode                func(childComplexity int) int
 		GenerateInviteCodes               func(childComplexity int, input *GenerateInviteCodeInput) int
 		GrantInvite                       func(childComplexity int, input GrantInviteInput) int
+		GrantThemeDelegation              func(childComplexity int, userID uuid.UUID, termDays int) int
 		HideEditComment                   func(childComplexity int, input HideEditCommentInput) int
 		ImageCreate                       func(childComplexity int, input ImageCreateInput) int
 		ImageDestroy                      func(childComplexity int, input ImageDestroyInput) int
@@ -476,12 +478,14 @@ type ComplexityRoot struct {
 		PerformerEditUpdate               func(childComplexity int, id uuid.UUID, input PerformerEditInput) int
 		PerformerUpdate                   func(childComplexity int, input PerformerUpdateInput) int
 		PostIdentificationQuery           func(childComplexity int, input IdentificationPostInput) int
+		ProposeTheme                      func(childComplexity int, name string, diff []ThemeWeightInput) int
 		RegenerateAPIKey                  func(childComplexity int, userID *uuid.UUID) int
 		RequestChangeEmail                func(childComplexity int) int
 		RescindInviteCode                 func(childComplexity int, code uuid.UUID) int
 		ResetPassword                     func(childComplexity int, input ResetPasswordInput) int
 		ResolveIdentificationQuery        func(childComplexity int, input IdentificationResolveInput) int
 		RevokeInvite                      func(childComplexity int, input RevokeInviteInput) int
+		RevokeThemeDelegation             func(childComplexity int, userID uuid.UUID) int
 		SceneCreate                       func(childComplexity int, input SceneCreateInput) int
 		SceneDeleteFingerprintSubmissions func(childComplexity int, input DeleteFingerprintSubmissionsInput) int
 		SceneDestroy                      func(childComplexity int, input SceneDestroyInput) int
@@ -490,6 +494,8 @@ type ComplexityRoot struct {
 		SceneMoveFingerprintSubmissions   func(childComplexity int, input MoveFingerprintSubmissionsInput) int
 		SceneUpdate                       func(childComplexity int, input SceneUpdateInput) int
 		SetContentViewingOptIn            func(childComplexity int, enabled bool) int
+		SetTheme                          func(childComplexity int, name string, description string, weights []ThemeWeightInput) int
+		SetUserGravity                    func(childComplexity int, gravity float64) int
 		SiteCategoryCreate                func(childComplexity int, input SiteCategoryCreateInput) int
 		SiteCategoryDestroy               func(childComplexity int, input SiteCategoryDestroyInput) int
 		SiteCategoryUpdate                func(childComplexity int, input SiteCategoryUpdateInput) int
@@ -523,6 +529,7 @@ type ComplexityRoot struct {
 		UserUpdate                        func(childComplexity int, input UserUpdateInput) int
 		ValidateChangeEmail               func(childComplexity int, token uuid.UUID, email string) int
 		VerifyEdit                        func(childComplexity int, input VerifyUnknownInput) int
+		VetoThemeProposal                 func(childComplexity int, id string, reason string) int
 		VoteElo                           func(childComplexity int, input EloVoteInput) int
 		VoteIdentificationCandidate       func(childComplexity int, candidateID uuid.UUID) int
 	}
@@ -696,6 +703,7 @@ type ComplexityRoot struct {
 		ListOpenIdentificationQueries  func(childComplexity int, limit *int) int
 		Me                             func(childComplexity int) int
 		MyIdentificationDetectiveScore func(childComplexity int) int
+		OpenThemeProposals             func(childComplexity int) int
 		PerformerChangelog             func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		QueryEdits                     func(childComplexity int, input EditQueryInput) int
 		QueryExistingPerformer         func(childComplexity int, input QueryExistingPerformerInput) int
@@ -721,6 +729,10 @@ type ComplexityRoot struct {
 		SearchTag                      func(childComplexity int, term string, limit *int) int
 		StudioChangelog                func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		TagChangelog                   func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
+		Theme                          func(childComplexity int) int
+		ThemeAuditTrail                func(childComplexity int, limit *int) int
+		ThemeDelegations               func(childComplexity int) int
+		ThemeHistory                   func(childComplexity int) int
 		UserStreak                     func(childComplexity int) int
 		Version                        func(childComplexity int) int
 	}
@@ -972,6 +984,57 @@ type ComplexityRoot struct {
 		RemovedAliases func(childComplexity int) int
 	}
 
+	Theme struct {
+		Description func(childComplexity int) int
+		GravityMax  func(childComplexity int) int
+		Name        func(childComplexity int) int
+		UserGravity func(childComplexity int) int
+		Version     func(childComplexity int) int
+		Weights     func(childComplexity int) int
+	}
+
+	ThemeAuditEntry struct {
+		Action   func(childComplexity int) int
+		At       func(childComplexity int) int
+		Data     func(childComplexity int) int
+		Reason   func(childComplexity int) int
+		TargetID func(childComplexity int) int
+		UserID   func(childComplexity int) int
+	}
+
+	ThemeDelegate struct {
+		Expired    func(childComplexity int) int
+		GrantedAt  func(childComplexity int) int
+		TermEndsAt func(childComplexity int) int
+		UserID     func(childComplexity int) int
+	}
+
+	ThemeProposal struct {
+		Applied    func(childComplexity int) int
+		AppliedAt  func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		Diff       func(childComplexity int) int
+		ID         func(childComplexity int) int
+		Name       func(childComplexity int) int
+		Proposer   func(childComplexity int) int
+		Version    func(childComplexity int) int
+		VetoReason func(childComplexity int) int
+		Vetoed     func(childComplexity int) int
+	}
+
+	ThemeVersion struct {
+		CreatedAt   func(childComplexity int) int
+		Description func(childComplexity int) int
+		Name        func(childComplexity int) int
+		Version     func(childComplexity int) int
+		Weights     func(childComplexity int) int
+	}
+
+	ThemeWeight struct {
+		Key    func(childComplexity int) int
+		Weight func(childComplexity int) int
+	}
+
 	URL struct {
 		Site func(childComplexity int) int
 		Type func(childComplexity int) int
@@ -1204,6 +1267,13 @@ type MutationResolver interface {
 	UnvoteIdentificationCandidate(ctx context.Context, candidateID uuid.UUID) (*IdentificationCandidate, error)
 	ResolveIdentificationQuery(ctx context.Context, input IdentificationResolveInput) (*IdentificationQuery, error)
 	AbandonIdentificationQuery(ctx context.Context, id uuid.UUID) (*IdentificationQuery, error)
+	SetUserGravity(ctx context.Context, gravity float64) (*Theme, error)
+	SetTheme(ctx context.Context, name string, description string, weights []ThemeWeightInput) (*Theme, error)
+	ProposeTheme(ctx context.Context, name string, diff []ThemeWeightInput) (*ThemeProposal, error)
+	VetoThemeProposal(ctx context.Context, id string, reason string) (*ThemeProposal, error)
+	ApplyThemeProposal(ctx context.Context, id string) (*ThemeProposal, error)
+	GrantThemeDelegation(ctx context.Context, userID uuid.UUID, termDays int) (*ThemeDelegate, error)
+	RevokeThemeDelegation(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 type NotificationResolver interface {
 	Created(ctx context.Context, obj *Notification) (*time.Time, error)
@@ -1321,6 +1391,11 @@ type QueryResolver interface {
 	ResolvedIdentificationQueries(ctx context.Context, entityType IdentificationTargetType, entityID uuid.UUID, limit *int) ([]IdentificationQuery, error)
 	MyIdentificationDetectiveScore(ctx context.Context) (*IdentificationDetective, error)
 	UserStreak(ctx context.Context) (*Streak, error)
+	Theme(ctx context.Context) (*Theme, error)
+	ThemeHistory(ctx context.Context) ([]ThemeVersion, error)
+	OpenThemeProposals(ctx context.Context) ([]ThemeProposal, error)
+	ThemeDelegations(ctx context.Context) ([]ThemeDelegate, error)
+	ThemeAuditTrail(ctx context.Context, limit *int) ([]ThemeAuditEntry, error)
 }
 type QueryEditsResultTypeResolver interface {
 	Count(ctx context.Context, obj *EditQuery) (int, error)
@@ -2854,6 +2929,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.AmendEdit(childComplexity, args["input"].(AmendEditInput)), true
+	case "Mutation.applyThemeProposal":
+		if e.ComplexityRoot.Mutation.ApplyThemeProposal == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_applyThemeProposal_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ApplyThemeProposal(childComplexity, args["id"].(string)), true
 	case "Mutation.approveEdit":
 		if e.ComplexityRoot.Mutation.ApproveEdit == nil {
 			break
@@ -3025,6 +3111,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.GrantInvite(childComplexity, args["input"].(GrantInviteInput)), true
+	case "Mutation.grantThemeDelegation":
+		if e.ComplexityRoot.Mutation.GrantThemeDelegation == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_grantThemeDelegation_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.GrantThemeDelegation(childComplexity, args["userId"].(uuid.UUID), args["termDays"].(int)), true
 	case "Mutation.hideEditComment":
 		if e.ComplexityRoot.Mutation.HideEditComment == nil {
 			break
@@ -3212,6 +3309,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.PostIdentificationQuery(childComplexity, args["input"].(IdentificationPostInput)), true
+	case "Mutation.proposeTheme":
+		if e.ComplexityRoot.Mutation.ProposeTheme == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_proposeTheme_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ProposeTheme(childComplexity, args["name"].(string), args["diff"].([]ThemeWeightInput)), true
 	case "Mutation.regenerateAPIKey":
 		if e.ComplexityRoot.Mutation.RegenerateAPIKey == nil {
 			break
@@ -3273,6 +3381,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RevokeInvite(childComplexity, args["input"].(RevokeInviteInput)), true
+	case "Mutation.revokeThemeDelegation":
+		if e.ComplexityRoot.Mutation.RevokeThemeDelegation == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_revokeThemeDelegation_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RevokeThemeDelegation(childComplexity, args["userId"].(uuid.UUID)), true
 	case "Mutation.sceneCreate":
 		if e.ComplexityRoot.Mutation.SceneCreate == nil {
 			break
@@ -3361,6 +3480,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetContentViewingOptIn(childComplexity, args["enabled"].(bool)), true
+	case "Mutation.setTheme":
+		if e.ComplexityRoot.Mutation.SetTheme == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setTheme_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetTheme(childComplexity, args["name"].(string), args["description"].(string), args["weights"].([]ThemeWeightInput)), true
+	case "Mutation.setUserGravity":
+		if e.ComplexityRoot.Mutation.SetUserGravity == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setUserGravity_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetUserGravity(childComplexity, args["gravity"].(float64)), true
 	case "Mutation.siteCategoryCreate":
 		if e.ComplexityRoot.Mutation.SiteCategoryCreate == nil {
 			break
@@ -3724,6 +3865,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.VerifyEdit(childComplexity, args["input"].(VerifyUnknownInput)), true
+	case "Mutation.vetoThemeProposal":
+		if e.ComplexityRoot.Mutation.VetoThemeProposal == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_vetoThemeProposal_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.VetoThemeProposal(childComplexity, args["id"].(string), args["reason"].(string)), true
 	case "Mutation.voteElo":
 		if e.ComplexityRoot.Mutation.VoteElo == nil {
 			break
@@ -4765,6 +4917,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.MyIdentificationDetectiveScore(childComplexity), true
+	case "Query.openThemeProposals":
+		if e.ComplexityRoot.Query.OpenThemeProposals == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.OpenThemeProposals(childComplexity), true
 	case "Query.performerChangelog":
 		if e.ComplexityRoot.Query.PerformerChangelog == nil {
 			break
@@ -5025,6 +5183,35 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TagChangelog(childComplexity, args["since"].(time.Time), args["after_id"].(*uuid.UUID), args["limit"].(*int)), true
+	case "Query.theme":
+		if e.ComplexityRoot.Query.Theme == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.Theme(childComplexity), true
+	case "Query.themeAuditTrail":
+		if e.ComplexityRoot.Query.ThemeAuditTrail == nil {
+			break
+		}
+
+		args, err := ec.field_Query_themeAuditTrail_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.ThemeAuditTrail(childComplexity, args["limit"].(*int)), true
+	case "Query.themeDelegations":
+		if e.ComplexityRoot.Query.ThemeDelegations == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.ThemeDelegations(childComplexity), true
+	case "Query.themeHistory":
+		if e.ComplexityRoot.Query.ThemeHistory == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.ThemeHistory(childComplexity), true
 	case "Query.userStreak":
 		if e.ComplexityRoot.Query.UserStreak == nil {
 			break
@@ -6076,6 +6263,210 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TagEdit.RemovedAliases(childComplexity), true
 
+	case "Theme.description":
+		if e.ComplexityRoot.Theme.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Theme.Description(childComplexity), true
+	case "Theme.gravityMax":
+		if e.ComplexityRoot.Theme.GravityMax == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Theme.GravityMax(childComplexity), true
+	case "Theme.name":
+		if e.ComplexityRoot.Theme.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Theme.Name(childComplexity), true
+	case "Theme.userGravity":
+		if e.ComplexityRoot.Theme.UserGravity == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Theme.UserGravity(childComplexity), true
+	case "Theme.version":
+		if e.ComplexityRoot.Theme.Version == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Theme.Version(childComplexity), true
+	case "Theme.weights":
+		if e.ComplexityRoot.Theme.Weights == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Theme.Weights(childComplexity), true
+
+	case "ThemeAuditEntry.action":
+		if e.ComplexityRoot.ThemeAuditEntry.Action == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeAuditEntry.Action(childComplexity), true
+	case "ThemeAuditEntry.at":
+		if e.ComplexityRoot.ThemeAuditEntry.At == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeAuditEntry.At(childComplexity), true
+	case "ThemeAuditEntry.data":
+		if e.ComplexityRoot.ThemeAuditEntry.Data == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeAuditEntry.Data(childComplexity), true
+	case "ThemeAuditEntry.reason":
+		if e.ComplexityRoot.ThemeAuditEntry.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeAuditEntry.Reason(childComplexity), true
+	case "ThemeAuditEntry.targetId":
+		if e.ComplexityRoot.ThemeAuditEntry.TargetID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeAuditEntry.TargetID(childComplexity), true
+	case "ThemeAuditEntry.userId":
+		if e.ComplexityRoot.ThemeAuditEntry.UserID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeAuditEntry.UserID(childComplexity), true
+
+	case "ThemeDelegate.expired":
+		if e.ComplexityRoot.ThemeDelegate.Expired == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeDelegate.Expired(childComplexity), true
+	case "ThemeDelegate.grantedAt":
+		if e.ComplexityRoot.ThemeDelegate.GrantedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeDelegate.GrantedAt(childComplexity), true
+	case "ThemeDelegate.termEndsAt":
+		if e.ComplexityRoot.ThemeDelegate.TermEndsAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeDelegate.TermEndsAt(childComplexity), true
+	case "ThemeDelegate.userId":
+		if e.ComplexityRoot.ThemeDelegate.UserID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeDelegate.UserID(childComplexity), true
+
+	case "ThemeProposal.applied":
+		if e.ComplexityRoot.ThemeProposal.Applied == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.Applied(childComplexity), true
+	case "ThemeProposal.appliedAt":
+		if e.ComplexityRoot.ThemeProposal.AppliedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.AppliedAt(childComplexity), true
+	case "ThemeProposal.createdAt":
+		if e.ComplexityRoot.ThemeProposal.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.CreatedAt(childComplexity), true
+	case "ThemeProposal.diff":
+		if e.ComplexityRoot.ThemeProposal.Diff == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.Diff(childComplexity), true
+	case "ThemeProposal.id":
+		if e.ComplexityRoot.ThemeProposal.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.ID(childComplexity), true
+	case "ThemeProposal.name":
+		if e.ComplexityRoot.ThemeProposal.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.Name(childComplexity), true
+	case "ThemeProposal.proposer":
+		if e.ComplexityRoot.ThemeProposal.Proposer == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.Proposer(childComplexity), true
+	case "ThemeProposal.version":
+		if e.ComplexityRoot.ThemeProposal.Version == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.Version(childComplexity), true
+	case "ThemeProposal.vetoReason":
+		if e.ComplexityRoot.ThemeProposal.VetoReason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.VetoReason(childComplexity), true
+	case "ThemeProposal.vetoed":
+		if e.ComplexityRoot.ThemeProposal.Vetoed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeProposal.Vetoed(childComplexity), true
+
+	case "ThemeVersion.createdAt":
+		if e.ComplexityRoot.ThemeVersion.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeVersion.CreatedAt(childComplexity), true
+	case "ThemeVersion.description":
+		if e.ComplexityRoot.ThemeVersion.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeVersion.Description(childComplexity), true
+	case "ThemeVersion.name":
+		if e.ComplexityRoot.ThemeVersion.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeVersion.Name(childComplexity), true
+	case "ThemeVersion.version":
+		if e.ComplexityRoot.ThemeVersion.Version == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeVersion.Version(childComplexity), true
+	case "ThemeVersion.weights":
+		if e.ComplexityRoot.ThemeVersion.Weights == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeVersion.Weights(childComplexity), true
+
+	case "ThemeWeight.key":
+		if e.ComplexityRoot.ThemeWeight.Key == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeWeight.Key(childComplexity), true
+	case "ThemeWeight.weight":
+		if e.ComplexityRoot.ThemeWeight.Weight == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ThemeWeight.Weight(childComplexity), true
+
 	case "URL.site":
 		if e.ComplexityRoot.URL.Site == nil {
 			break
@@ -6521,6 +6912,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputTagEditInput,
 		ec.unmarshalInputTagQueryInput,
 		ec.unmarshalInputTagUpdateInput,
+		ec.unmarshalInputThemeWeightInput,
 		ec.unmarshalInputURLInput,
 		ec.unmarshalInputUnorganizedImagesQueryInput,
 		ec.unmarshalInputUpdateEditCommentInput,
@@ -9406,6 +9798,220 @@ input TagCategoryDestroyInput {
   id: ID!
 }
 `, BuiltIn: false},
+	{Name: "../../graphql/schema/types/theme.graphql", Input: `# The instance theme, and the governance around it (SPEC §7.25.5, §7.25.6).
+#
+# Everything here is ADDITIVE. SPEC §1 makes this schema a public compatibility surface for
+# the Stash app, so no existing field changes type or meaning and nothing is widened to a union
+# or interface. Widening looks additive and is not: a union has no fields of its own, so an
+# existing client's ` + "`" + `left { id }` + "`" + ` stops validating. Measured in this repo -- §7.25's first
+# EloMatchup attempt passed build, vet, gofmt, codegen and the whole unit suite and broke
+# every existing client; only the integration suite caught it.
+#
+# The theme's pull on recommendations is bounded, labelled and revocable, and those three
+# properties are why these fields exist rather than a single "recommendations" flag. A
+# user-visible ranking that quietly reflects an operator's taste is not a recommendation
+# feature; it is an unlabelled editorial decision.
+
+"""A weight on one taste axis."""
+type ThemeWeight {
+  "The taste key, from elo.taste's vocabulary. Open by design: adding one is not a migration."
+  key: String!
+  "The weight, bounded to [-1,1]. Outside that range one key could dominate every ranking it appears in."
+  weight: Float!
+}
+
+"A versioned record of what the instance's theme is."
+type Theme {
+  "The version number. The live theme is the HIGHEST version, not the newest row."
+  version: Int!
+  name: String!
+  description: String!
+
+  """
+  The theme's weights, one per taste key.
+
+  Empty on an instance that has never set a theme, which is a normal state rather than an
+  error: a new instance has no taste to impose, and reporting that as a failure would make a
+  fresh install look broken.
+  """
+  weights: [ThemeWeight!]!
+
+  """
+  The instance's ceiling on its own taste's share of any ranking, in [0,1].
+
+  A CAP and not a weight. It bounds the aggregate share, so an individual weight may still be
+  large -- which is why the individual weights are bounded to [-1,1] separately.
+  """
+  gravityMax: Float!
+
+  """
+  Where the calling user's own slider sits, in [0,1]: 0 is pure personal ranking, 1 is pure
+  instance theme.
+
+  Separate from gravityMax on purpose. gravityMax is the instance's ceiling and belongs to an
+  operator; this is one user's preference within it. Conflating them would let any user's
+  slider move the instance's ceiling.
+  """
+  userGravity: Float!
+}
+
+"One row of the theme's version history."
+type ThemeVersion {
+  version: Int!
+  name: String!
+  description: String!
+  weights: [ThemeWeight!]!
+  createdAt: String!
+}
+
+"A pending change awaiting its timelock, the admin's veto, or application."
+type ThemeProposal {
+  """
+  The proposal's row id, as an opaque STRING.
+
+  Deliberately not an ID!/UUID. instance_theme_proposal.id is a BIGSERIAL, and a
+  database-backed sequence cannot be a UUID -- so typing this as ID! would promise clients a
+  UUID their value is not, and a client could not address a proposal row at all. An opaque
+  string says what it is. The first draft of the resolver "converted" the UUID with a function
+  that always returned 0, so every veto and apply silently addressed a row that does not exist.
+  """
+  id: String!
+  "The theme version this proposes to BECOME, which is not necessarily current + 1."
+  version: Int!
+  name: String!
+
+  """
+  The proposed change, as DELTAS per taste key rather than new values.
+
+  A delta is what the guards bound: SPEC §7.25.5's per-axis step limit is expressed in how far
+  one change moves, so reporting new values here would not match what is actually limited.
+  """
+  diff: [ThemeWeight!]!
+
+  proposer: ID!
+  createdAt: String!
+
+  "Set by the admin's veto. A second veto returns nothing rather than overwriting the first reason."
+  vetoed: Boolean!
+  vetoReason: String!
+  applied: Boolean!
+  appliedAt: String
+}
+
+"Who holds the right to propose a theme change."
+type ThemeDelegate {
+  userId: ID!
+  grantedAt: String!
+  termEndsAt: String!
+
+  """
+  Whether the term has already lapsed.
+
+  A lapsed delegate STILL HOLDS THEIR SEAT until an admin renews or revokes it, and the seat
+  cap counts lapsed seats on purpose. A client showing this as false must not imply the seat is
+  free.
+  """
+  expired: Boolean!
+}
+
+"Events in the trail SPEC §7.25.5 guard 7 requires."
+type ThemeAuditEntry {
+  action: String!
+  userId: ID
+  targetId: ID
+  data: String!
+  reason: String!
+  at: String!
+}
+
+extend type Query {
+  """
+  The theme in force.
+
+  Returns a theme with an empty weight list rather than null on an instance that has never set
+  one. A fresh instance has no taste to impose, and an error there would make a new install look
+  broken.
+  """
+  theme: Theme! @hasRole(role: READ)
+
+  "The theme's version history, newest first."
+  themeHistory: [ThemeVersion!]! @hasRole(role: ADMIN)
+
+  """
+  Proposals awaiting the admin's veto, newest first.
+
+  Admin-only because it names who is trying to change the instance's taste and what they want
+  to change it to.
+  """
+  openThemeProposals: [ThemeProposal!]! @hasRole(role: ADMIN)
+
+  "Every seat, including lapsed ones."
+  themeDelegations: [ThemeDelegate!]! @hasRole(role: ADMIN)
+
+  """
+  The governance trail, newest first.
+
+  Bounded at the server. An audit log that cannot be paged is not readable, and one that loads
+  without limit is a denial-of-service a single query away.
+  """
+  themeAuditTrail(limit: Int): [ThemeAuditEntry!]! @hasRole(role: ADMIN)
+}
+
+extend type Mutation {
+  """
+  Move the calling user's own gravity slider.
+
+  Requires READ rather than VOTE: this is a display preference about how results are ordered,
+  not a contribution, and gating it behind VOTE would mean a registered-but-not-yet-voting user
+  cannot choose their own feed ordering.
+
+  The value is CLAMPED to [0,1] rather than refused, so a client that sends 5.0 gets 1.0 and a
+  working slider instead of an error the user cannot act on.
+  """
+  setUserGravity(gravity: Float!): Theme! @hasRole(role: READ)
+
+  """
+  Set the theme outright. Admin only.
+
+  Admin-only and not delegable, because this is the unbounded path. SPEC §7.25.5's guards exist
+  to bound a DELEGATED vanguard's power over the theme, and a path around them would make the
+  seven guards decorative.
+  """
+  setTheme(name: String!, description: String!, weights: [ThemeWeightInput!]!): Theme!
+    @hasRole(role: ADMIN)
+
+  """
+  Propose a change to the theme. Available to an admin and to a delegate with a live seat.
+
+  A proposal never applies immediately: it waits out its timelock, during which the admin may
+  veto. A delegate cannot skip that window even with force, and that is the guard the timelock
+  exists for.
+  """
+  proposeTheme(name: String!, diff: [ThemeWeightInput!]!): ThemeProposal! @hasRole(role: READ)
+
+  "Veto a pending proposal. Admin only."
+  vetoThemeProposal(id: String!, reason: String!): ThemeProposal! @hasRole(role: ADMIN)
+
+  "Apply a proposal whose timelock has elapsed. Admin only."
+  applyThemeProposal(id: String!): ThemeProposal! @hasRole(role: ADMIN)
+
+  """
+  Grant a vanguard a seat to propose theme changes. Admin only.
+
+  The seat cap is enforced here, and it counts LAPSED seats. TermLength bounds a delegation's
+  life; expiry is reported to clients but does not free the seat until an admin acts.
+  """
+  grantThemeDelegation(userId: ID!, termDays: Int!): ThemeDelegate! @hasRole(role: ADMIN)
+
+  "Revoke a seat. Admin only."
+  revokeThemeDelegation(userId: ID!): Boolean! @hasRole(role: ADMIN)
+}
+
+"One taste-axis weight to store."
+input ThemeWeightInput {
+  key: String!
+  weight: Float!
+}`, BuiltIn: false},
 	{Name: "../../graphql/schema/types/trust.graphql", Input: `"""
 Access-restriction rules and their enforcement state (SPEC §7.23 D2/D5).
 
@@ -11193,6 +11799,108 @@ func (ec *executionContext) childFields_TagCategory(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type TagCategory", field.Name)
 }
 
+func (ec *executionContext) childFields_Theme(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "version":
+		return ec.fieldContext_Theme_version(ctx, field)
+	case "name":
+		return ec.fieldContext_Theme_name(ctx, field)
+	case "description":
+		return ec.fieldContext_Theme_description(ctx, field)
+	case "weights":
+		return ec.fieldContext_Theme_weights(ctx, field)
+	case "gravityMax":
+		return ec.fieldContext_Theme_gravityMax(ctx, field)
+	case "userGravity":
+		return ec.fieldContext_Theme_userGravity(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Theme", field.Name)
+}
+
+func (ec *executionContext) childFields_ThemeAuditEntry(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "action":
+		return ec.fieldContext_ThemeAuditEntry_action(ctx, field)
+	case "userId":
+		return ec.fieldContext_ThemeAuditEntry_userId(ctx, field)
+	case "targetId":
+		return ec.fieldContext_ThemeAuditEntry_targetId(ctx, field)
+	case "data":
+		return ec.fieldContext_ThemeAuditEntry_data(ctx, field)
+	case "reason":
+		return ec.fieldContext_ThemeAuditEntry_reason(ctx, field)
+	case "at":
+		return ec.fieldContext_ThemeAuditEntry_at(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ThemeAuditEntry", field.Name)
+}
+
+func (ec *executionContext) childFields_ThemeDelegate(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "userId":
+		return ec.fieldContext_ThemeDelegate_userId(ctx, field)
+	case "grantedAt":
+		return ec.fieldContext_ThemeDelegate_grantedAt(ctx, field)
+	case "termEndsAt":
+		return ec.fieldContext_ThemeDelegate_termEndsAt(ctx, field)
+	case "expired":
+		return ec.fieldContext_ThemeDelegate_expired(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ThemeDelegate", field.Name)
+}
+
+func (ec *executionContext) childFields_ThemeProposal(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ThemeProposal_id(ctx, field)
+	case "version":
+		return ec.fieldContext_ThemeProposal_version(ctx, field)
+	case "name":
+		return ec.fieldContext_ThemeProposal_name(ctx, field)
+	case "diff":
+		return ec.fieldContext_ThemeProposal_diff(ctx, field)
+	case "proposer":
+		return ec.fieldContext_ThemeProposal_proposer(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_ThemeProposal_createdAt(ctx, field)
+	case "vetoed":
+		return ec.fieldContext_ThemeProposal_vetoed(ctx, field)
+	case "vetoReason":
+		return ec.fieldContext_ThemeProposal_vetoReason(ctx, field)
+	case "applied":
+		return ec.fieldContext_ThemeProposal_applied(ctx, field)
+	case "appliedAt":
+		return ec.fieldContext_ThemeProposal_appliedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ThemeProposal", field.Name)
+}
+
+func (ec *executionContext) childFields_ThemeVersion(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "version":
+		return ec.fieldContext_ThemeVersion_version(ctx, field)
+	case "name":
+		return ec.fieldContext_ThemeVersion_name(ctx, field)
+	case "description":
+		return ec.fieldContext_ThemeVersion_description(ctx, field)
+	case "weights":
+		return ec.fieldContext_ThemeVersion_weights(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_ThemeVersion_createdAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ThemeVersion", field.Name)
+}
+
+func (ec *executionContext) childFields_ThemeWeight(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "key":
+		return ec.fieldContext_ThemeWeight_key(ctx, field)
+	case "weight":
+		return ec.fieldContext_ThemeWeight_weight(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ThemeWeight", field.Name)
+}
+
 func (ec *executionContext) childFields_URL(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "url":
@@ -11521,6 +12229,20 @@ func (ec *executionContext) field_Mutation_amendEdit_args(ctx context.Context, r
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_applyThemeProposal_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_approveEdit_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -11744,6 +12466,28 @@ func (ec *executionContext) field_Mutation_grantInvite_args(ctx context.Context,
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_grantThemeDelegation_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "userId",
+		func(ctx context.Context, v any) (uuid.UUID, error) {
+			return ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["userId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "termDays",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["termDays"] = arg1
 	return args, nil
 }
 
@@ -11993,6 +12737,28 @@ func (ec *executionContext) field_Mutation_postIdentificationQuery_args(ctx cont
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_proposeTheme_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "diff",
+		func(ctx context.Context, v any) ([]ThemeWeightInput, error) {
+			return ec.unmarshalNThemeWeightInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["diff"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_regenerateAPIKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -12060,6 +12826,20 @@ func (ec *executionContext) field_Mutation_revokeInvite_args(ctx context.Context
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_revokeThemeDelegation_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "userId",
+		func(ctx context.Context, v any) (uuid.UUID, error) {
+			return ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["userId"] = arg0
 	return args, nil
 }
 
@@ -12180,6 +12960,50 @@ func (ec *executionContext) field_Mutation_setContentViewingOptIn_args(ctx conte
 		return nil, err
 	}
 	args["enabled"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setTheme_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "description",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["description"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "weights",
+		func(ctx context.Context, v any) ([]ThemeWeightInput, error) {
+			return ec.unmarshalNThemeWeightInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["weights"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setUserGravity_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "gravity",
+		func(ctx context.Context, v any) (float64, error) {
+			return ec.unmarshalNFloat2float64(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["gravity"] = arg0
 	return args, nil
 }
 
@@ -12666,6 +13490,28 @@ func (ec *executionContext) field_Mutation_verifyEdit_args(ctx context.Context, 
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_vetoThemeProposal_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "reason",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["reason"] = arg1
 	return args, nil
 }
 
@@ -13646,6 +14492,20 @@ func (ec *executionContext) field_Query_tagChangelog_args(ctx context.Context, r
 		return nil, err
 	}
 	args["limit"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_themeAuditTrail_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
 	return args, nil
 }
 
@@ -24230,6 +25090,440 @@ func (ec *executionContext) fieldContext_Mutation_abandonIdentificationQuery(ctx
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_setUserGravity(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setUserGravity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetUserGravity(ctx, fc.Args["gravity"].(float64))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *Theme
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *Theme
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *Theme) graphql.Marshaler {
+			return ec.marshalNTheme2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTheme(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setUserGravity(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Theme(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setUserGravity_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setTheme(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setTheme(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetTheme(ctx, fc.Args["name"].(string), fc.Args["description"].(string), fc.Args["weights"].([]ThemeWeightInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal *Theme
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *Theme
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *Theme) graphql.Marshaler {
+			return ec.marshalNTheme2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTheme(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setTheme(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Theme(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setTheme_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_proposeTheme(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_proposeTheme(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ProposeTheme(ctx, fc.Args["name"].(string), fc.Args["diff"].([]ThemeWeightInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *ThemeProposal
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *ThemeProposal
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ThemeProposal) graphql.Marshaler {
+			return ec.marshalNThemeProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposal(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_proposeTheme(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeProposal(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_proposeTheme_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_vetoThemeProposal(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_vetoThemeProposal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().VetoThemeProposal(ctx, fc.Args["id"].(string), fc.Args["reason"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal *ThemeProposal
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *ThemeProposal
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ThemeProposal) graphql.Marshaler {
+			return ec.marshalNThemeProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposal(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_vetoThemeProposal(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeProposal(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_vetoThemeProposal_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_applyThemeProposal(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_applyThemeProposal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ApplyThemeProposal(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal *ThemeProposal
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *ThemeProposal
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ThemeProposal) graphql.Marshaler {
+			return ec.marshalNThemeProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposal(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_applyThemeProposal(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeProposal(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_applyThemeProposal_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_grantThemeDelegation(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_grantThemeDelegation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().GrantThemeDelegation(ctx, fc.Args["userId"].(uuid.UUID), fc.Args["termDays"].(int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal *ThemeDelegate
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *ThemeDelegate
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ThemeDelegate) graphql.Marshaler {
+			return ec.marshalNThemeDelegate2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeDelegate(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_grantThemeDelegation(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeDelegate(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_grantThemeDelegation_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_revokeThemeDelegation(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_revokeThemeDelegation(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RevokeThemeDelegation(ctx, fc.Args["userId"].(uuid.UUID))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_revokeThemeDelegation(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_revokeThemeDelegation_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Notification_created(ctx context.Context, field graphql.CollectedField, obj *Notification) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -30611,6 +31905,268 @@ func (ec *executionContext) fieldContext_Query_userStreak(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_theme(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_theme(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().Theme(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal *Theme
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *Theme
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *Theme) graphql.Marshaler {
+			return ec.marshalNTheme2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTheme(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_theme(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Theme(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_themeHistory(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_themeHistory(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().ThemeHistory(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal []ThemeVersion
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []ThemeVersion
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeVersion) graphql.Marshaler {
+			return ec.marshalNThemeVersion2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeVersionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_themeHistory(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeVersion(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_openThemeProposals(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_openThemeProposals(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().OpenThemeProposals(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal []ThemeProposal
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []ThemeProposal
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeProposal) graphql.Marshaler {
+			return ec.marshalNThemeProposal2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposalᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_openThemeProposals(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeProposal(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_themeDelegations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_themeDelegations(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().ThemeDelegations(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal []ThemeDelegate
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []ThemeDelegate
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeDelegate) graphql.Marshaler {
+			return ec.marshalNThemeDelegate2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeDelegateᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_themeDelegations(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeDelegate(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_themeAuditTrail(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_themeAuditTrail(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().ThemeAuditTrail(ctx, fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal []ThemeAuditEntry
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []ThemeAuditEntry
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeAuditEntry) graphql.Marshaler {
+			return ec.marshalNThemeAuditEntry2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeAuditEntryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_themeAuditTrail(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeAuditEntry(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_themeAuditTrail_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query___type(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -35106,6 +36662,792 @@ func (ec *executionContext) _TagEdit_aliases(ctx context.Context, field graphql.
 }
 func (ec *executionContext) fieldContext_TagEdit_aliases(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TagEdit", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Theme_version(ctx context.Context, field graphql.CollectedField, obj *Theme) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Theme_version(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Version, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Theme_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Theme", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _Theme_name(ctx context.Context, field graphql.CollectedField, obj *Theme) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Theme_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Theme_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Theme", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Theme_description(ctx context.Context, field graphql.CollectedField, obj *Theme) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Theme_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Theme_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Theme", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Theme_weights(ctx context.Context, field graphql.CollectedField, obj *Theme) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Theme_weights(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Weights, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeWeight) graphql.Marshaler {
+			return ec.marshalNThemeWeight2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Theme_weights(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Theme",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeWeight(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Theme_gravityMax(ctx context.Context, field graphql.CollectedField, obj *Theme) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Theme_gravityMax(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GravityMax, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Theme_gravityMax(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Theme", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _Theme_userGravity(ctx context.Context, field graphql.CollectedField, obj *Theme) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Theme_userGravity(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserGravity, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Theme_userGravity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Theme", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeAuditEntry_action(ctx context.Context, field graphql.CollectedField, obj *ThemeAuditEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeAuditEntry_action(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Action, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeAuditEntry_action(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeAuditEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeAuditEntry_userId(ctx context.Context, field graphql.CollectedField, obj *ThemeAuditEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeAuditEntry_userId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *uuid.UUID) graphql.Marshaler {
+			return ec.marshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeAuditEntry_userId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeAuditEntry", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeAuditEntry_targetId(ctx context.Context, field graphql.CollectedField, obj *ThemeAuditEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeAuditEntry_targetId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TargetID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *uuid.UUID) graphql.Marshaler {
+			return ec.marshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeAuditEntry_targetId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeAuditEntry", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeAuditEntry_data(ctx context.Context, field graphql.CollectedField, obj *ThemeAuditEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeAuditEntry_data(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Data, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeAuditEntry_data(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeAuditEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeAuditEntry_reason(ctx context.Context, field graphql.CollectedField, obj *ThemeAuditEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeAuditEntry_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeAuditEntry_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeAuditEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeAuditEntry_at(ctx context.Context, field graphql.CollectedField, obj *ThemeAuditEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeAuditEntry_at(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.At, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeAuditEntry_at(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeAuditEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeDelegate_userId(ctx context.Context, field graphql.CollectedField, obj *ThemeDelegate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeDelegate_userId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeDelegate_userId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeDelegate", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeDelegate_grantedAt(ctx context.Context, field graphql.CollectedField, obj *ThemeDelegate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeDelegate_grantedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GrantedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeDelegate_grantedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeDelegate", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeDelegate_termEndsAt(ctx context.Context, field graphql.CollectedField, obj *ThemeDelegate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeDelegate_termEndsAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TermEndsAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeDelegate_termEndsAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeDelegate", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeDelegate_expired(ctx context.Context, field graphql.CollectedField, obj *ThemeDelegate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeDelegate_expired(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Expired, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeDelegate_expired(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeDelegate", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_id(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_version(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_version(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Version, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_name(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_diff(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_diff(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Diff, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeWeight) graphql.Marshaler {
+			return ec.marshalNThemeWeight2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_diff(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ThemeProposal",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeWeight(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ThemeProposal_proposer(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_proposer(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Proposer, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_proposer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_createdAt(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_vetoed(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_vetoed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Vetoed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_vetoed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_vetoReason(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_vetoReason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.VetoReason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_vetoReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_applied(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_applied(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Applied, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_applied(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeProposal_appliedAt(ctx context.Context, field graphql.CollectedField, obj *ThemeProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeProposal_appliedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AppliedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeProposal_appliedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeVersion_version(ctx context.Context, field graphql.CollectedField, obj *ThemeVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeVersion_version(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Version, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeVersion_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeVersion", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeVersion_name(ctx context.Context, field graphql.CollectedField, obj *ThemeVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeVersion_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeVersion_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeVersion", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeVersion_description(ctx context.Context, field graphql.CollectedField, obj *ThemeVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeVersion_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeVersion_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeVersion", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeVersion_weights(ctx context.Context, field graphql.CollectedField, obj *ThemeVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeVersion_weights(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Weights, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []ThemeWeight) graphql.Marshaler {
+			return ec.marshalNThemeWeight2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeVersion_weights(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ThemeVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ThemeWeight(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ThemeVersion_createdAt(ctx context.Context, field graphql.CollectedField, obj *ThemeVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeVersion_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeVersion_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeVersion", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeWeight_key(ctx context.Context, field graphql.CollectedField, obj *ThemeWeight) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeWeight_key(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Key, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeWeight_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeWeight", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ThemeWeight_weight(ctx context.Context, field graphql.CollectedField, obj *ThemeWeight) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ThemeWeight_weight(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Weight, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ThemeWeight_weight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ThemeWeight", field, false, false, errors.New("field of type Float does not have child fields"))
 }
 
 func (ec *executionContext) _URL_url(ctx context.Context, field graphql.CollectedField, obj *URL) (ret graphql.Marshaler) {
@@ -43408,6 +45750,43 @@ func (ec *executionContext) unmarshalInputTagUpdateInput(ctx context.Context, ob
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputThemeWeightInput(ctx context.Context, obj any) (ThemeWeightInput, error) {
+	var it ThemeWeightInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"key", "weight"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "key":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("key"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Key = data
+		case "weight":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("weight"))
+			data, err := ec.unmarshalNFloat2float64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Weight = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputURLInput(ctx context.Context, obj any) (URL, error) {
 	var it URL
 	if obj == nil {
@@ -48867,6 +51246,55 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "setUserGravity":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setUserGravity(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setTheme":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setTheme(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "proposeTheme":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_proposeTheme(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "vetoThemeProposal":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_vetoThemeProposal(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "applyThemeProposal":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_applyThemeProposal(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "grantThemeDelegation":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_grantThemeDelegation(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "revokeThemeDelegation":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_revokeThemeDelegation(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -52223,6 +54651,116 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_userStreak(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "theme":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_theme(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "themeHistory":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_themeHistory(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "openThemeProposals":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_openThemeProposals(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "themeDelegations":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_themeDelegations(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "themeAuditTrail":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_themeAuditTrail(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -56466,6 +59004,369 @@ func (ec *executionContext) _TagEdit(ctx context.Context, sel ast.SelectionSet, 
 	return out
 }
 
+var themeImplementors = []string{"Theme"}
+
+func (ec *executionContext) _Theme(ctx context.Context, sel ast.SelectionSet, obj *Theme) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, themeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Theme")
+		case "version":
+			out.Values[i] = ec._Theme_version(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._Theme_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._Theme_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "weights":
+			out.Values[i] = ec._Theme_weights(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "gravityMax":
+			out.Values[i] = ec._Theme_gravityMax(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "userGravity":
+			out.Values[i] = ec._Theme_userGravity(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var themeAuditEntryImplementors = []string{"ThemeAuditEntry"}
+
+func (ec *executionContext) _ThemeAuditEntry(ctx context.Context, sel ast.SelectionSet, obj *ThemeAuditEntry) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, themeAuditEntryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ThemeAuditEntry")
+		case "action":
+			out.Values[i] = ec._ThemeAuditEntry_action(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "userId":
+			out.Values[i] = ec._ThemeAuditEntry_userId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "targetId":
+			out.Values[i] = ec._ThemeAuditEntry_targetId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "data":
+			out.Values[i] = ec._ThemeAuditEntry_data(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._ThemeAuditEntry_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "at":
+			out.Values[i] = ec._ThemeAuditEntry_at(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var themeDelegateImplementors = []string{"ThemeDelegate"}
+
+func (ec *executionContext) _ThemeDelegate(ctx context.Context, sel ast.SelectionSet, obj *ThemeDelegate) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, themeDelegateImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ThemeDelegate")
+		case "userId":
+			out.Values[i] = ec._ThemeDelegate_userId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "grantedAt":
+			out.Values[i] = ec._ThemeDelegate_grantedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "termEndsAt":
+			out.Values[i] = ec._ThemeDelegate_termEndsAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expired":
+			out.Values[i] = ec._ThemeDelegate_expired(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var themeProposalImplementors = []string{"ThemeProposal"}
+
+func (ec *executionContext) _ThemeProposal(ctx context.Context, sel ast.SelectionSet, obj *ThemeProposal) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, themeProposalImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ThemeProposal")
+		case "id":
+			out.Values[i] = ec._ThemeProposal_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "version":
+			out.Values[i] = ec._ThemeProposal_version(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._ThemeProposal_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "diff":
+			out.Values[i] = ec._ThemeProposal_diff(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "proposer":
+			out.Values[i] = ec._ThemeProposal_proposer(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._ThemeProposal_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "vetoed":
+			out.Values[i] = ec._ThemeProposal_vetoed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "vetoReason":
+			out.Values[i] = ec._ThemeProposal_vetoReason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "applied":
+			out.Values[i] = ec._ThemeProposal_applied(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "appliedAt":
+			out.Values[i] = ec._ThemeProposal_appliedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var themeVersionImplementors = []string{"ThemeVersion"}
+
+func (ec *executionContext) _ThemeVersion(ctx context.Context, sel ast.SelectionSet, obj *ThemeVersion) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, themeVersionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ThemeVersion")
+		case "version":
+			out.Values[i] = ec._ThemeVersion_version(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._ThemeVersion_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._ThemeVersion_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "weights":
+			out.Values[i] = ec._ThemeVersion_weights(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._ThemeVersion_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var themeWeightImplementors = []string{"ThemeWeight"}
+
+func (ec *executionContext) _ThemeWeight(ctx context.Context, sel ast.SelectionSet, obj *ThemeWeight) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, themeWeightImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ThemeWeight")
+		case "key":
+			out.Values[i] = ec._ThemeWeight_key(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "weight":
+			out.Values[i] = ec._ThemeWeight_weight(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var uRLImplementors = []string{"URL"}
 
 func (ec *executionContext) _URL(ctx context.Context, sel ast.SelectionSet, obj *URL) graphql.Marshaler {
@@ -60147,6 +63048,155 @@ func (ec *executionContext) unmarshalNTargetTypeEnum2githubᚗcomᚋstashappᚋs
 
 func (ec *executionContext) marshalNTargetTypeEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTargetTypeEnum(ctx context.Context, sel ast.SelectionSet, v TargetTypeEnum) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNTheme2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐTheme(ctx context.Context, sel ast.SelectionSet, v *Theme) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Theme(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNThemeAuditEntry2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeAuditEntry(ctx context.Context, sel ast.SelectionSet, v ThemeAuditEntry) graphql.Marshaler {
+	return ec._ThemeAuditEntry(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNThemeAuditEntry2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeAuditEntryᚄ(ctx context.Context, sel ast.SelectionSet, v []ThemeAuditEntry) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThemeAuditEntry2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeAuditEntry(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNThemeDelegate2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeDelegate(ctx context.Context, sel ast.SelectionSet, v ThemeDelegate) graphql.Marshaler {
+	return ec._ThemeDelegate(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNThemeDelegate2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeDelegateᚄ(ctx context.Context, sel ast.SelectionSet, v []ThemeDelegate) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThemeDelegate2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeDelegate(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNThemeDelegate2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeDelegate(ctx context.Context, sel ast.SelectionSet, v *ThemeDelegate) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ThemeDelegate(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNThemeProposal2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposal(ctx context.Context, sel ast.SelectionSet, v ThemeProposal) graphql.Marshaler {
+	return ec._ThemeProposal(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNThemeProposal2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposalᚄ(ctx context.Context, sel ast.SelectionSet, v []ThemeProposal) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThemeProposal2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposal(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNThemeProposal2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeProposal(ctx context.Context, sel ast.SelectionSet, v *ThemeProposal) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ThemeProposal(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNThemeVersion2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeVersion(ctx context.Context, sel ast.SelectionSet, v ThemeVersion) graphql.Marshaler {
+	return ec._ThemeVersion(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNThemeVersion2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeVersionᚄ(ctx context.Context, sel ast.SelectionSet, v []ThemeVersion) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThemeVersion2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeVersion(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNThemeWeight2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeight(ctx context.Context, sel ast.SelectionSet, v ThemeWeight) graphql.Marshaler {
+	return ec._ThemeWeight(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNThemeWeight2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightᚄ(ctx context.Context, sel ast.SelectionSet, v []ThemeWeight) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNThemeWeight2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeight(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNThemeWeightInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightInput(ctx context.Context, v any) (ThemeWeightInput, error) {
+	res, err := ec.unmarshalInputThemeWeightInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNThemeWeightInput2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightInputᚄ(ctx context.Context, v any) ([]ThemeWeightInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]ThemeWeightInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNThemeWeightInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐThemeWeightInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalNTime2timeᚐTime(ctx context.Context, v any) (time.Time, error) {

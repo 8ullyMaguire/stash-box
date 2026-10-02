@@ -160,6 +160,63 @@ func (q *Queries) CreateThemeProposal(ctx context.Context, arg CreateThemePropos
 	return i, err
 }
 
+const createThemeVersion = `-- name: CreateThemeVersion :one
+INSERT INTO instance_theme (version, name, description, vector, g_max, max_step, created_by)
+VALUES ($1, $2, $3, $4::JSONB,
+        $5, $6, $7::UUID)
+RETURNING id, version, name, description, vector, g_max, max_step, created_at, created_by
+`
+
+type CreateThemeVersionParams struct {
+	Version     int             `db:"version" json:"version"`
+	Name        string          `db:"name" json:"name"`
+	Description string          `db:"description" json:"description"`
+	Vector      json.RawMessage `db:"vector" json:"vector"`
+	GMax        float64         `db:"g_max" json:"g_max"`
+	MaxStep     float64         `db:"max_step" json:"max_step"`
+	CreatedBy   uuid.NullUUID   `db:"created_by" json:"created_by"`
+}
+
+// Append a new version of the theme. This is the ONLY write path to instance_theme.
+//
+// Append-only, deliberately: SPEC 7.25.5 treats the theme's history as the record of who
+// decided what, and an UPDATE would rewrite the archive's own provenance. A correction is a new
+// version, not an edit of an old one.
+//
+// The version number is supplied by the caller rather than computed here. max(version) + 1 is a
+// read-then-write and two concurrent admins applying changes would compute the same number and
+// one would fail on a duplicate key with no useful message. Letting the caller derive it from
+// the history it just read makes the collision a UNIQUE violation the transaction can retry,
+// and the version column carries a unique constraint so a lost update cannot silently produce
+// two rows claiming to be the live theme.
+//
+// vector is JSONB for the same reason the proposal's diff is: the taste key vocabulary
+// belongs to elo.taste, and adding one must not be a migration.
+func (q *Queries) CreateThemeVersion(ctx context.Context, arg CreateThemeVersionParams) (InstanceTheme, error) {
+	row := q.db.QueryRow(ctx, createThemeVersion,
+		arg.Version,
+		arg.Name,
+		arg.Description,
+		arg.Vector,
+		arg.GMax,
+		arg.MaxStep,
+		arg.CreatedBy,
+	)
+	var i InstanceTheme
+	err := row.Scan(
+		&i.ID,
+		&i.Version,
+		&i.Name,
+		&i.Description,
+		&i.Vector,
+		&i.GMax,
+		&i.MaxStep,
+		&i.CreatedAt,
+		&i.CreatedBy,
+	)
+	return i, err
+}
+
 const deleteAppliedThemeProposalsBefore = `-- name: DeleteAppliedThemeProposalsBefore :execrows
 DELETE FROM instance_theme_proposal
 WHERE applied

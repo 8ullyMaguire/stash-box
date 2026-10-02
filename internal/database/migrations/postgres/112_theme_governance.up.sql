@@ -84,6 +84,20 @@ CREATE TABLE instance_theme_audit (
 -- The admin's audit view and the export in SPEC 7.26 phase E both read newest-first.
 CREATE INDEX instance_theme_audit_recent_idx ON instance_theme_audit (at DESC);
 
+-- UNIQUE on instance_theme.version, which 112's CreateThemeVersion depends on.
+--
+-- Without it two admins applying changes concurrently can both compute max(version)+1 and both
+-- insert, leaving two rows claiming to be the live theme -- and every query that resolves "the
+-- theme in force" by taking the highest version then has no single answer. The ordering index
+-- migration 111 created is on version DESC but is not unique, so it does not prevent this.
+--
+-- This ALTER rather than a new migration: 112 is not applied anywhere yet (it landed minutes
+-- ago in this same change set), so amending it keeps the history clean. Once an instance has
+-- run 112, a corrective migration would be required -- which is why the constraint belongs here
+-- rather than in a follow-up that could be forgotten.
+ALTER TABLE instance_theme
+    ADD CONSTRAINT instance_theme_version_unique UNIQUE (version);
+
 -- A user's own gravity slider (SPEC 7.25.6): 0 = pure personal, 1 = pure instance theme.
 --
 -- Separate from the theme's g_max on purpose. g_max is the INSTANCE's ceiling on its own

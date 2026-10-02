@@ -1559,6 +1559,105 @@ type TagUpdateInput struct {
 	CategoryID  *uuid.UUID `json:"category_id,omitempty"`
 }
 
+// A versioned record of what the instance's theme is.
+type Theme struct {
+	// The version number. The live theme is the HIGHEST version, not the newest row.
+	Version     int    `json:"version"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// The theme's weights, one per taste key.
+	//
+	// Empty on an instance that has never set a theme, which is a normal state rather than an
+	// error: a new instance has no taste to impose, and reporting that as a failure would make a
+	// fresh install look broken.
+	Weights []ThemeWeight `json:"weights"`
+	// The instance's ceiling on its own taste's share of any ranking, in [0,1].
+	//
+	// A CAP and not a weight. It bounds the aggregate share, so an individual weight may still be
+	// large -- which is why the individual weights are bounded to [-1,1] separately.
+	GravityMax float64 `json:"gravityMax"`
+	// Where the calling user's own slider sits, in [0,1]: 0 is pure personal ranking, 1 is pure
+	// instance theme.
+	//
+	// Separate from gravityMax on purpose. gravityMax is the instance's ceiling and belongs to an
+	// operator; this is one user's preference within it. Conflating them would let any user's
+	// slider move the instance's ceiling.
+	UserGravity float64 `json:"userGravity"`
+}
+
+// Events in the trail SPEC §7.25.5 guard 7 requires.
+type ThemeAuditEntry struct {
+	Action   string     `json:"action"`
+	UserID   *uuid.UUID `json:"userId,omitempty"`
+	TargetID *uuid.UUID `json:"targetId,omitempty"`
+	Data     string     `json:"data"`
+	Reason   string     `json:"reason"`
+	At       string     `json:"at"`
+}
+
+// Who holds the right to propose a theme change.
+type ThemeDelegate struct {
+	UserID     uuid.UUID `json:"userId"`
+	GrantedAt  string    `json:"grantedAt"`
+	TermEndsAt string    `json:"termEndsAt"`
+	// Whether the term has already lapsed.
+	//
+	// A lapsed delegate STILL HOLDS THEIR SEAT until an admin renews or revokes it, and the seat
+	// cap counts lapsed seats on purpose. A client showing this as false must not imply the seat is
+	// free.
+	Expired bool `json:"expired"`
+}
+
+// A pending change awaiting its timelock, the admin's veto, or application.
+type ThemeProposal struct {
+	// The proposal's row id, as an opaque STRING.
+	//
+	// Deliberately not an ID!/UUID. instance_theme_proposal.id is a BIGSERIAL, and a
+	// database-backed sequence cannot be a UUID -- so typing this as ID! would promise clients a
+	// UUID their value is not, and a client could not address a proposal row at all. An opaque
+	// string says what it is. The first draft of the resolver "converted" the UUID with a function
+	// that always returned 0, so every veto and apply silently addressed a row that does not exist.
+	ID string `json:"id"`
+	// The theme version this proposes to BECOME, which is not necessarily current + 1.
+	Version int    `json:"version"`
+	Name    string `json:"name"`
+	// The proposed change, as DELTAS per taste key rather than new values.
+	//
+	// A delta is what the guards bound: SPEC §7.25.5's per-axis step limit is expressed in how far
+	// one change moves, so reporting new values here would not match what is actually limited.
+	Diff      []ThemeWeight `json:"diff"`
+	Proposer  uuid.UUID     `json:"proposer"`
+	CreatedAt string        `json:"createdAt"`
+	// Set by the admin's veto. A second veto returns nothing rather than overwriting the first reason.
+	Vetoed     bool    `json:"vetoed"`
+	VetoReason string  `json:"vetoReason"`
+	Applied    bool    `json:"applied"`
+	AppliedAt  *string `json:"appliedAt,omitempty"`
+}
+
+// One row of the theme's version history.
+type ThemeVersion struct {
+	Version     int           `json:"version"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	Weights     []ThemeWeight `json:"weights"`
+	CreatedAt   string        `json:"createdAt"`
+}
+
+// A weight on one taste axis.
+type ThemeWeight struct {
+	// The taste key, from elo.taste's vocabulary. Open by design: adding one is not a migration.
+	Key string `json:"key"`
+	// The weight, bounded to [-1,1]. Outside that range one key could dominate every ranking it appears in.
+	Weight float64 `json:"weight"`
+}
+
+// One taste-axis weight to store.
+type ThemeWeightInput struct {
+	Key    string  `json:"key"`
+	Weight float64 `json:"weight"`
+}
+
 type UnorganizedImagesQueryInput struct {
 	Page        int        `json:"page"`
 	PerPage     int        `json:"per_page"`

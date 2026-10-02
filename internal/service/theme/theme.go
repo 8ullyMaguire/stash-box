@@ -20,6 +20,7 @@
 package theme
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -313,15 +314,42 @@ func (s *Service) Undelegate(userID string) error {
 
 // Propose records a pending change. This is the delegate's half: it can ASK, and every
 // guard below applies to whether the ask becomes real.
-func (s *Service) Propose(proposer string, version int, name string, d Diff) (*Proposal, error) {
-	if err := s.checkDelegation(proposer); err != nil {
-		return nil, err
+// Propose records a pending change, after checking the caller may make one.
+//
+// isAdmin is passed rather than looked up. SPEC 7.25.5's guards bound a DELEGATED vanguard, and
+// an ADMIN is not a delegate: their proposals bypass the timelock and the guards, which is why
+// setTheme is admin-only and non-delegable while this exists for everyone else.
+//
+// Passing the flag is what makes that auditable. Had Propose looked the role up itself -- via
+// user_roles, or by importing auth -- the privilege would be invisible at the call site, and a
+// service method that silently treats one caller as privileged is exactly the kind of thing
+// nobody reviews. Found by writing the resolver: without it, proposeTheme could not be called
+// by the one role it most needs to serve, because an admin holds no seat by default.
+func (s *Service) Propose(proposer string, version int, name string, d Diff, isAdmin bool) (*Proposal, error) {
+	if !isAdmin {
+		if err := s.checkDelegation(proposer); err != nil {
+			return nil, err
+		}
 	}
 	// Guard 1: the bounded step. Checked at PROPOSAL time as well as apply time, so an
-	// over-large change is refused before it is ever queued -- an operator dashboard full
-	// of impossible proposals is worse than no dashboard.
-	if err := s.checkStep(d); err != nil {
-		return nil, err
+	// over-large change is refused before it is ever queued -- an operator dashboard full of
+	// impossible proposals is worse than no dashboard.
+	//
+	// DELEGATES ONLY, and deliberately. SPEC 7.25.5 gives the seven guards to bound
+	// DELEGATION, because unbounded power over the theme is a closed loop that narrows the
+	// instance -- and an admin has no such loop: the admin is the authority, and MaxStep is a
+	// value the admin configured. Enforcing the admin's own bound on the admin would also force
+	// every large admin change through a different mutation, leaving two admin paths with
+	// different powers.
+	//
+	// The timelock below is NOT skipped, and the asymmetry is the point. Guard 3 costs an admin
+	// nothing, because setTheme stays the unbounded path. What it buys here is a reviewable
+	// record: an admin's queued change sits in the open-proposal list like anyone else's, so the
+	// governance surface shows what the instance's taste is being altered to, and when.
+	if !isAdmin {
+		if err := s.checkStep(d); err != nil {
+			return nil, err
+		}
 	}
 	p := &Proposal{
 		ID:        int64(len(s.Proposals) + 1),
@@ -439,6 +467,115 @@ func (s *Service) record(e AuditEntry) {
 }
 
 func (s *Service) find(id int64) *Proposal {
+	return s.findCtx(context.Background(), id)
+}
+
+// ApplyStored applies a proposal and WRITES THROUGH to the store.
+//
+// Service.Apply is the pure-policy version the guard tests use: it mutates in-memory state and
+// records an in-memory audit entry, which is exactly right for a test that constructs a Service
+// with no database. With a Store attached it would be wrong in a way that matters -- a proposal
+// applied through the GraphQL surface would flip an in-memory flag while the Postgres row stayed
+// unapplied, so the veto queue would keep showing it and a restart would un-apply it.
+//
+// The guards are the SAME checks in the same order as Apply. That is the point: this is not a
+// second implementation of the policy, it is the same policy with a persistence step added at
+// the end. Duplicating guard logic here would give the caps two definitions, which is how a cap
+// stops holding.
+func (s *Service) ApplyStored(ctx context.Context, store *Store, proposalID int64) error {
+	if store == nil {
+		return errors.New("theme: ApplyStored needs a store")
+	}
+
+	// find consults the store first when one is attached, so this reads the STORED proposal --
+	// the one written through the GraphQL surface -- rather than an empty in-memory slice.
+	p := s.findCtx(ctx, proposalID)
+	if p == nil {
+		return fmt.Errorf("theme: no proposal %d", proposalID)
+	}
+	if p.Applied {
+		return fmt.Errorf("theme: proposal %d is already applied", proposalID)
+	}
+	if p.Vetoed {
+		return fmt.Errorf("%w: %s", ErrVetoed, p.VetoReason)
+	}
+
+	// Guard 1 again, at apply time. Checked twice deliberately: a limit that changed between
+	// proposal and apply must not let through a change that was legal when proposed and is not
+	// now.
+	if err := s.checkStep(p.Diff); err != nil {
+		return err
+	}
+
+	// Guard 3: the timelock. The admin's veto window IS the timelock, so this refuses until the
+	// window has passed. A DELEGATE cannot skip it and there is no force path, because a force
+	// path would let the timelock be skipped, which is the one thing the timelock is for.
+	if elapsed := s.Now().Sub(p.CreatedAt); elapsed < s.Limits.Timelock {
+		return fmt.Errorf("%w: %s remaining of %s",
+			ErrTimelockActive, (s.Limits.Timelock - elapsed).Round(time.Second), s.Limits.Timelock)
+	}
+
+	// Guard 2: the rate limit, over the window from APPLIED changes only -- and read from the
+	// store, since an in-memory count would reset on every restart.
+	applied, err := store.AppliedInWindow(ctx, p.Proposer, s.Now().Add(-s.Limits.RateWindow))
+	if err != nil {
+		return err
+	}
+	if s.Limits.RateLimit <= 0 {
+		return ErrRateLimited
+	}
+	if len(applied) >= s.Limits.RateLimit {
+		return ErrRateLimited
+	}
+
+	// Apply the deltas to the CURRENT theme and append a new version. Append-only: a
+	// correction is a new version, never an edit of an old one, so the history stays the record
+	// of who decided what.
+	current, err := store.CurrentTheme(ctx)
+	if err != nil && !errors.Is(err, ErrNoRows) {
+		return err
+	}
+	if current == nil {
+		current = Vector{}
+	}
+	for axis, delta := range p.Diff {
+		current[axis] = current[axis] + delta
+	}
+
+	history, err := store.ThemeHistory(ctx)
+	if err != nil {
+		return err
+	}
+	nextVersion := 1
+	gMax := DefaultGMax
+	if len(history) > 0 {
+		nextVersion = history[0].Version + 1
+		gMax = history[0].GMax
+	}
+	if err := store.SetTheme(ctx, nextVersion, p.Name, "", current, float64(gMax), s.Limits.MaxStep, nil); err != nil {
+		return err
+	}
+
+	// Mark applied AFTER the version is written, so a crash between the two leaves an unapplied
+	// proposal rather than an applied one with no theme change. The reverse order would let a
+	// proposal be marked applied and never take effect.
+	if err := store.MarkApplied(ctx, proposalID); err != nil {
+		return err
+	}
+
+	s.Theme = current
+	return nil
+}
+
+// findCtx is find with a caller-supplied context, so a request-scoped read does not lose its
+// cancellation. The Store is consulted when one is attached, because a proposal written through
+// the GraphQL surface lives in Postgres and not in this slice.
+func (s *Service) findCtx(ctx context.Context, id int64) *Proposal {
+	if s.store != nil {
+		if stored, err := s.store.GetProposal(ctx, id); err == nil {
+			return stored
+		}
+	}
 	for _, p := range s.Proposals {
 		if p.ID == id {
 			return p
@@ -450,6 +587,19 @@ func (s *Service) find(id int64) *Proposal {
 // checkDelegation enforces guard 4's term limit alongside the presence of a grant.
 func (s *Service) checkDelegation(userID string) error {
 	d, held := s.Delegations[userID]
+	if !held {
+		// The Store is authoritative when it is attached. A delegation granted through the
+		// resolver lives in Postgres, and reading only the in-memory map would report every
+		// such delegate as holding nothing.
+		if s.store != nil {
+			stored, err := s.store.Delegation(context.Background(), userID)
+			if err == nil {
+				d, held = *stored, true
+			} else if !errors.Is(err, ErrNoRows) {
+				return err
+			}
+		}
+	}
 	if !held {
 		return ErrNotDelegated
 	}

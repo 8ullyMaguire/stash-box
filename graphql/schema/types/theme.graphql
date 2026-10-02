@@ -1,0 +1,214 @@
+# The instance theme, and the governance around it (SPEC §7.25.5, §7.25.6).
+#
+# Everything here is ADDITIVE. SPEC §1 makes this schema a public compatibility surface for
+# the Stash app, so no existing field changes type or meaning and nothing is widened to a union
+# or interface. Widening looks additive and is not: a union has no fields of its own, so an
+# existing client's `left { id }` stops validating. Measured in this repo -- §7.25's first
+# EloMatchup attempt passed build, vet, gofmt, codegen and the whole unit suite and broke
+# every existing client; only the integration suite caught it.
+#
+# The theme's pull on recommendations is bounded, labelled and revocable, and those three
+# properties are why these fields exist rather than a single "recommendations" flag. A
+# user-visible ranking that quietly reflects an operator's taste is not a recommendation
+# feature; it is an unlabelled editorial decision.
+
+"""A weight on one taste axis."""
+type ThemeWeight {
+  "The taste key, from elo.taste's vocabulary. Open by design: adding one is not a migration."
+  key: String!
+  "The weight, bounded to [-1,1]. Outside that range one key could dominate every ranking it appears in."
+  weight: Float!
+}
+
+"A versioned record of what the instance's theme is."
+type Theme {
+  "The version number. The live theme is the HIGHEST version, not the newest row."
+  version: Int!
+  name: String!
+  description: String!
+
+  """
+  The theme's weights, one per taste key.
+
+  Empty on an instance that has never set a theme, which is a normal state rather than an
+  error: a new instance has no taste to impose, and reporting that as a failure would make a
+  fresh install look broken.
+  """
+  weights: [ThemeWeight!]!
+
+  """
+  The instance's ceiling on its own taste's share of any ranking, in [0,1].
+
+  A CAP and not a weight. It bounds the aggregate share, so an individual weight may still be
+  large -- which is why the individual weights are bounded to [-1,1] separately.
+  """
+  gravityMax: Float!
+
+  """
+  Where the calling user's own slider sits, in [0,1]: 0 is pure personal ranking, 1 is pure
+  instance theme.
+
+  Separate from gravityMax on purpose. gravityMax is the instance's ceiling and belongs to an
+  operator; this is one user's preference within it. Conflating them would let any user's
+  slider move the instance's ceiling.
+  """
+  userGravity: Float!
+}
+
+"One row of the theme's version history."
+type ThemeVersion {
+  version: Int!
+  name: String!
+  description: String!
+  weights: [ThemeWeight!]!
+  createdAt: String!
+}
+
+"A pending change awaiting its timelock, the admin's veto, or application."
+type ThemeProposal {
+  """
+  The proposal's row id, as an opaque STRING.
+
+  Deliberately not an ID!/UUID. instance_theme_proposal.id is a BIGSERIAL, and a
+  database-backed sequence cannot be a UUID -- so typing this as ID! would promise clients a
+  UUID their value is not, and a client could not address a proposal row at all. An opaque
+  string says what it is. The first draft of the resolver "converted" the UUID with a function
+  that always returned 0, so every veto and apply silently addressed a row that does not exist.
+  """
+  id: String!
+  "The theme version this proposes to BECOME, which is not necessarily current + 1."
+  version: Int!
+  name: String!
+
+  """
+  The proposed change, as DELTAS per taste key rather than new values.
+
+  A delta is what the guards bound: SPEC §7.25.5's per-axis step limit is expressed in how far
+  one change moves, so reporting new values here would not match what is actually limited.
+  """
+  diff: [ThemeWeight!]!
+
+  proposer: ID!
+  createdAt: String!
+
+  "Set by the admin's veto. A second veto returns nothing rather than overwriting the first reason."
+  vetoed: Boolean!
+  vetoReason: String!
+  applied: Boolean!
+  appliedAt: String
+}
+
+"Who holds the right to propose a theme change."
+type ThemeDelegate {
+  userId: ID!
+  grantedAt: String!
+  termEndsAt: String!
+
+  """
+  Whether the term has already lapsed.
+
+  A lapsed delegate STILL HOLDS THEIR SEAT until an admin renews or revokes it, and the seat
+  cap counts lapsed seats on purpose. A client showing this as false must not imply the seat is
+  free.
+  """
+  expired: Boolean!
+}
+
+"Events in the trail SPEC §7.25.5 guard 7 requires."
+type ThemeAuditEntry {
+  action: String!
+  userId: ID
+  targetId: ID
+  data: String!
+  reason: String!
+  at: String!
+}
+
+extend type Query {
+  """
+  The theme in force.
+
+  Returns a theme with an empty weight list rather than null on an instance that has never set
+  one. A fresh instance has no taste to impose, and an error there would make a new install look
+  broken.
+  """
+  theme: Theme! @hasRole(role: READ)
+
+  "The theme's version history, newest first."
+  themeHistory: [ThemeVersion!]! @hasRole(role: ADMIN)
+
+  """
+  Proposals awaiting the admin's veto, newest first.
+
+  Admin-only because it names who is trying to change the instance's taste and what they want
+  to change it to.
+  """
+  openThemeProposals: [ThemeProposal!]! @hasRole(role: ADMIN)
+
+  "Every seat, including lapsed ones."
+  themeDelegations: [ThemeDelegate!]! @hasRole(role: ADMIN)
+
+  """
+  The governance trail, newest first.
+
+  Bounded at the server. An audit log that cannot be paged is not readable, and one that loads
+  without limit is a denial-of-service a single query away.
+  """
+  themeAuditTrail(limit: Int): [ThemeAuditEntry!]! @hasRole(role: ADMIN)
+}
+
+extend type Mutation {
+  """
+  Move the calling user's own gravity slider.
+
+  Requires READ rather than VOTE: this is a display preference about how results are ordered,
+  not a contribution, and gating it behind VOTE would mean a registered-but-not-yet-voting user
+  cannot choose their own feed ordering.
+
+  The value is CLAMPED to [0,1] rather than refused, so a client that sends 5.0 gets 1.0 and a
+  working slider instead of an error the user cannot act on.
+  """
+  setUserGravity(gravity: Float!): Theme! @hasRole(role: READ)
+
+  """
+  Set the theme outright. Admin only.
+
+  Admin-only and not delegable, because this is the unbounded path. SPEC §7.25.5's guards exist
+  to bound a DELEGATED vanguard's power over the theme, and a path around them would make the
+  seven guards decorative.
+  """
+  setTheme(name: String!, description: String!, weights: [ThemeWeightInput!]!): Theme!
+    @hasRole(role: ADMIN)
+
+  """
+  Propose a change to the theme. Available to an admin and to a delegate with a live seat.
+
+  A proposal never applies immediately: it waits out its timelock, during which the admin may
+  veto. A delegate cannot skip that window even with force, and that is the guard the timelock
+  exists for.
+  """
+  proposeTheme(name: String!, diff: [ThemeWeightInput!]!): ThemeProposal! @hasRole(role: READ)
+
+  "Veto a pending proposal. Admin only."
+  vetoThemeProposal(id: String!, reason: String!): ThemeProposal! @hasRole(role: ADMIN)
+
+  "Apply a proposal whose timelock has elapsed. Admin only."
+  applyThemeProposal(id: String!): ThemeProposal! @hasRole(role: ADMIN)
+
+  """
+  Grant a vanguard a seat to propose theme changes. Admin only.
+
+  The seat cap is enforced here, and it counts LAPSED seats. TermLength bounds a delegation's
+  life; expiry is reported to clients but does not free the seat until an admin acts.
+  """
+  grantThemeDelegation(userId: ID!, termDays: Int!): ThemeDelegate! @hasRole(role: ADMIN)
+
+  "Revoke a seat. Admin only."
+  revokeThemeDelegation(userId: ID!): Boolean! @hasRole(role: ADMIN)
+}
+
+"One taste-axis weight to store."
+input ThemeWeightInput {
+  key: String!
+  weight: Float!
+}

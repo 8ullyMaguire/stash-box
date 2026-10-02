@@ -39,7 +39,7 @@ func TestADelegatedChangeCannotMoveOneAxisFurtherThanMaxStep(t *testing.T) {
 
 	// Exactly at the bound is allowed -- an inclusive bound is what makes gradual movement
 	// possible at all.
-	atBound, err := s.Propose("u1", 2, "at bound", Diff{"tag:a": s.Limits.MaxStep})
+	atBound, err := s.Propose("u1", 2, "at bound", Diff{"tag:a": s.Limits.MaxStep}, false)
 	if err != nil {
 		t.Fatalf("a change of exactly MaxStep must be allowed: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestADelegatedChangeCannotMoveOneAxisFurtherThanMaxStep(t *testing.T) {
 
 	// Beyond it is refused, and refused AT PROPOSAL time rather than at apply time, so an
 	// impossible change is never queued.
-	_, err = s.Propose("u1", 3, "over bound", Diff{"tag:a": s.Limits.MaxStep + 0.01})
+	_, err = s.Propose("u1", 3, "over bound", Diff{"tag:a": s.Limits.MaxStep + 0.01}, false)
 	if !errors.Is(err, ErrStepTooLarge) {
 		t.Fatalf("an over-large single-axis change must be refused, got %v", err)
 	}
@@ -63,7 +63,7 @@ func TestADelegatedChangeCannotMoveOneAxisFurtherThanMaxStep(t *testing.T) {
 func TestTheStepBoundIsRecheckedAtApplyTime(t *testing.T) {
 	s := at(epoch)
 	_, _ = s.Delegate("u1", qualifying(), false)
-	p, err := s.Propose("u1", 2, "legal now", Diff{"tag:a": 0.05})
+	p, err := s.Propose("u1", 2, "legal now", Diff{"tag:a": 0.05}, false)
 	if err != nil {
 		t.Fatalf("propose: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestDelegatedChangesAreRateLimitedPerWindow(t *testing.T) {
 	// land inside one window.
 	proposals := make([]*Proposal, 0, 5)
 	for i := 1; i <= 5; i++ {
-		p, err := s.Propose("u1", i+1, "change", Diff{"tag:a": 0.01})
+		p, err := s.Propose("u1", i+1, "change", Diff{"tag:a": 0.01}, false)
 		if err != nil {
 			t.Fatalf("propose %d: %v", i, err)
 		}
@@ -137,7 +137,7 @@ func TestDelegatedChangesAreRateLimitedPerWindow(t *testing.T) {
 	}
 
 	// And the window actually rolls: after it passes, another change applies.
-	p, _ := s.Propose("u1", 99, "later", Diff{"tag:a": 0.01})
+	p, _ := s.Propose("u1", 99, "later", Diff{"tag:a": 0.01}, false)
 	s.Now = func() time.Time { return epoch.Add(s.Limits.RateWindow + 72*time.Hour) }
 	if err := s.Apply(p.ID); err != nil {
 		t.Fatalf("the limit must roll off after its window, got %v", err)
@@ -148,7 +148,7 @@ func TestDelegatedChangesAreRateLimitedPerWindow(t *testing.T) {
 func TestAProposalIsAppliedOnlyAfterTheTimelockAndNotVetoed(t *testing.T) {
 	s := at(epoch)
 	_, _ = s.Delegate("u1", qualifying(), false)
-	p, err := s.Propose("u1", 2, "change", Diff{"tag:a": 0.05})
+	p, err := s.Propose("u1", 2, "change", Diff{"tag:a": 0.05}, false)
 	if err != nil {
 		t.Fatalf("propose: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestAProposalIsAppliedOnlyAfterTheTimelockAndNotVetoed(t *testing.T) {
 func TestAVetoRequiresAReason(t *testing.T) {
 	s := at(epoch)
 	_, _ = s.Delegate("u1", qualifying(), false)
-	p, _ := s.Propose("u1", 2, "change", Diff{"tag:a": 0.05})
+	p, _ := s.Propose("u1", 2, "change", Diff{"tag:a": 0.05}, false)
 
 	if err := s.Veto(p.ID, "admin", "  "); err == nil {
 		t.Fatal("a veto with a blank reason must be refused")
@@ -209,14 +209,14 @@ func TestTheDelegatedSeatCapAndTermLimitAreEnforced(t *testing.T) {
 	if _, err := s2.Delegate("u1", qualifying(), false); err != nil {
 		t.Fatalf("delegate: %v", err)
 	}
-	_, err = s2.Propose("u1", 2, "while valid", Diff{"tag:a": 0.01})
+	_, err = s2.Propose("u1", 2, "while valid", Diff{"tag:a": 0.01}, false)
 	if err != nil {
 		t.Fatalf("a delegate inside their term must be able to propose: %v", err)
 	}
 
 	// Past the term, the same user is no longer a delegate.
 	s2.Now = func() time.Time { return epoch.Add(s2.Limits.TermLength + time.Hour) }
-	_, err = s2.Propose("u1", 3, "after term", Diff{"tag:a": 0.01})
+	_, err = s2.Propose("u1", 3, "after term", Diff{"tag:a": 0.01}, false)
 	if !errors.Is(err, ErrTermExpired) {
 		t.Fatalf("an expired term must stop the delegation, got %v", err)
 	}
@@ -322,11 +322,11 @@ func TestEveryThemeProposalApplicationAndVetoIsAudited(t *testing.T) {
 	s := at(epoch)
 	_, _ = s.Delegate("u1", qualifying(), false)
 
-	p, _ := s.Propose("u1", 2, "change", Diff{"tag:a": 0.05})
+	p, _ := s.Propose("u1", 2, "change", Diff{"tag:a": 0.05}, false)
 	s.Now = func() time.Time { return epoch.Add(48 * time.Hour) }
 	_ = s.Apply(p.ID)
 
-	v, _ := s.Propose("u1", 3, "second", Diff{"tag:b": 0.05})
+	v, _ := s.Propose("u1", 3, "second", Diff{"tag:b": 0.05}, false)
 	s.Now = func() time.Time { return epoch.Add(96 * time.Hour) }
 	_ = s.Veto(v.ID, "admin", "no")
 
@@ -361,7 +361,7 @@ func TestOnlyADelegatedUserMayPropose(t *testing.T) {
 	s := at(epoch)
 
 	// No delegation at all.
-	_, err := s.Propose("stranger", 2, "change", Diff{"tag:a": 0.01})
+	_, err := s.Propose("stranger", 2, "change", Diff{"tag:a": 0.01}, false)
 	if !errors.Is(err, ErrNotDelegated) {
 		t.Fatalf("a non-delegate must not propose, got %v", err)
 	}
@@ -372,7 +372,7 @@ func TestOnlyADelegatedUserMayPropose(t *testing.T) {
 		t.Fatalf("delegate: %v", err)
 	}
 	s2.Undelegate("u1")
-	_, err = s2.Propose("u1", 3, "change", Diff{"tag:a": 0.01})
+	_, err = s2.Propose("u1", 3, "change", Diff{"tag:a": 0.01}, false)
 	if !errors.Is(err, ErrNotDelegated) {
 		t.Fatalf("an undelegated user must not propose, got %v", err)
 	}

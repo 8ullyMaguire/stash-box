@@ -487,6 +487,22 @@ type Querier interface {
 	// version + 1 -- an admin may have applied a change while this proposal sat in its timelock,
 	// and Apply checks that the base is still current before writing.
 	CreateThemeProposal(ctx context.Context, arg CreateThemeProposalParams) (InstanceThemeProposal, error)
+	// Append a new version of the theme. This is the ONLY write path to instance_theme.
+	//
+	// Append-only, deliberately: SPEC 7.25.5 treats the theme's history as the record of who
+	// decided what, and an UPDATE would rewrite the archive's own provenance. A correction is a new
+	// version, not an edit of an old one.
+	//
+	// The version number is supplied by the caller rather than computed here. max(version) + 1 is a
+	// read-then-write and two concurrent admins applying changes would compute the same number and
+	// one would fail on a duplicate key with no useful message. Letting the caller derive it from
+	// the history it just read makes the collision a UNIQUE violation the transaction can retry,
+	// and the version column carries a unique constraint so a lost update cannot silently produce
+	// two rows claiming to be the live theme.
+	//
+	// vector is JSONB for the same reason the proposal's diff is: the taste key vocabulary
+	// belongs to elo.taste, and adding one must not be a migration.
+	CreateThemeVersion(ctx context.Context, arg CreateThemeVersionParams) (InstanceTheme, error)
 	// User queries
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateUserImageTypeGroupPreferences(ctx context.Context, arg []CreateUserImageTypeGroupPreferencesParams) (int64, error)

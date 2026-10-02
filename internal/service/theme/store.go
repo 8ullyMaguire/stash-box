@@ -411,6 +411,49 @@ func (s *Store) ThemeHistory(ctx context.Context) ([]ThemeVersion, error) {
 	return out, nil
 }
 
+// SetTheme appends a new version of the theme. This is the only write path to instance_theme.
+//
+// APPEND-ONLY. SPEC 7.25.5 treats the theme's history as the record of who decided what, so an
+// in-place update would rewrite the archive's own provenance. A correction is a new version.
+//
+// createdBy is optional: a theme can be seeded without an author, and created_by is nullable
+// with ON DELETE SET NULL so the record survives the admin who set it.
+//
+// The version is supplied rather than computed here for the reason the query comment gives --
+// max(version)+1 is a read-then-write, and the UNIQUE constraint on version turns a lost update
+// into a visible collision rather than two rows both claiming to be live.
+func (s *Store) SetTheme(ctx context.Context, version int, name, description string, vector Vector, gMax float64, maxStep float64, createdBy *string) error {
+	encoded, err := json.Marshal(vector)
+	if err != nil {
+		return fmt.Errorf("theme: encoding theme vector: %w", err)
+	}
+
+	params := queries.CreateThemeVersionParams{
+		Version:     version,
+		Name:        name,
+		Description: description,
+		Vector:      encoded,
+
+		// Both bounds go through the ONE clamp. A theme row with g_max of 5 would be a cap
+		// that does not cap, and max_step of 5 would make guard 1 (the bounded step)
+		// meaningless -- so neither value is trusted from a caller.
+		GMax:    config.ClampThemeShare(gMax),
+		MaxStep: config.ClampThemeShare(maxStep),
+	}
+	if createdBy != nil {
+		by, err := uuid.FromString(*createdBy)
+		if err != nil {
+			return fmt.Errorf("theme: author %q is not a UUID: %w", *createdBy, err)
+		}
+		params.CreatedBy = uuid.NullUUID{UUID: by, Valid: true}
+	}
+
+	if _, err := s.querier.CreateThemeVersion(ctx, params); err != nil {
+		return fmt.Errorf("theme: writing version %d: %w", version, err)
+	}
+	return nil
+}
+
 // ThemeVersion is one row of the theme's history.
 type ThemeVersion struct {
 	Version     int
