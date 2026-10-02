@@ -142,9 +142,14 @@ SELECT * FROM instance_theme_audit
 ORDER BY at DESC
 LIMIT sqlc.arg(limit_count);
 
--- name: CountThemeAuditEntriesFor :one
+-- name: ListThemeAuditEntriesFor :many
 -- Rows for one action, newest first -- how an operator reads "did this admin veto anything
 -- unusual" without paging the whole trail.
+--
+-- Named List rather than Count: the first version was called CountThemeAuditEntriesFor while
+-- selecting rows, so the generated method returned one InstanceThemeAudit and a caller
+-- reaching for a tally would have got a row with no compiler error. The intent here is a
+-- list, so the name says so.
 SELECT * FROM instance_theme_audit
 WHERE action = sqlc.arg(action)
 ORDER BY at DESC

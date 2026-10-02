@@ -191,9 +191,6 @@ type Querier interface {
 	CountScenesByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]CountScenesByPerformerIdsRow, error)
 	// For the "N alternatives" badge on a site card.
 	CountSiteAlternatives(ctx context.Context, siteID uuid.UUID) (int, error)
-	// Rows for one action, newest first -- how an operator reads "did this admin veto anything
-	// unusual" without paging the whole trail.
-	CountThemeAuditEntriesFor(ctx context.Context, arg CountThemeAuditEntriesForParams) (InstanceThemeAudit, error)
 	CountUnreadNotificationsByUserGroupedByType(ctx context.Context, userID uuid.UUID) ([]CountUnreadNotificationsByUserGroupedByTypeRow, error)
 	// How many distinct days a user has ever been active. Backs "active N days",
 	// which is a lifetime total and does not decay, unlike the streak.
@@ -1460,6 +1457,14 @@ type Querier interface {
 	ListStorageContributors(ctx context.Context) ([]StorageContribution, error)
 	// The trail, newest first. Backs the admin's view and SPEC 7.26 phase E's CSV export.
 	ListThemeAuditEntries(ctx context.Context, limitCount int32) ([]InstanceThemeAudit, error)
+	// Rows for one action, newest first -- how an operator reads "did this admin veto anything
+	// unusual" without paging the whole trail.
+	//
+	// Named List rather than Count: the first version was called CountThemeAuditEntriesFor while
+	// selecting rows, so the generated method returned one InstanceThemeAudit and a caller
+	// reaching for a tally would have got a row with no compiler error. The intent here is a
+	// list, so the name says so.
+	ListThemeAuditEntriesFor(ctx context.Context, arg ListThemeAuditEntriesForParams) ([]InstanceThemeAudit, error)
 	// The admin's view of who currently holds a seat.
 	ListThemeDelegations(ctx context.Context) ([]InstanceThemeDelegation, error)
 	// The theme's version history (migration 111's table), newest first.

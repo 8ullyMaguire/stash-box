@@ -64,35 +64,6 @@ func (q *Queries) CountActiveThemeDelegations(ctx context.Context) (int64, error
 	return count, err
 }
 
-const countThemeAuditEntriesFor = `-- name: CountThemeAuditEntriesFor :one
-SELECT id, action, user_id, target_id, data, reason, at FROM instance_theme_audit
-WHERE action = $1
-ORDER BY at DESC
-LIMIT $2
-`
-
-type CountThemeAuditEntriesForParams struct {
-	Action     string `db:"action" json:"action"`
-	LimitCount int32  `db:"limit_count" json:"limit_count"`
-}
-
-// Rows for one action, newest first -- how an operator reads "did this admin veto anything
-// unusual" without paging the whole trail.
-func (q *Queries) CountThemeAuditEntriesFor(ctx context.Context, arg CountThemeAuditEntriesForParams) (InstanceThemeAudit, error) {
-	row := q.db.QueryRow(ctx, countThemeAuditEntriesFor, arg.Action, arg.LimitCount)
-	var i InstanceThemeAudit
-	err := row.Scan(
-		&i.ID,
-		&i.Action,
-		&i.UserID,
-		&i.TargetID,
-		&i.Data,
-		&i.Reason,
-		&i.At,
-	)
-	return i, err
-}
-
 const createThemeAuditEntry = `-- name: CreateThemeAuditEntry :one
 INSERT INTO instance_theme_audit (action, user_id, target_id, data, reason)
 VALUES ($1, $2::UUID, $3::BIGINT,
@@ -419,6 +390,53 @@ LIMIT $1
 // The trail, newest first. Backs the admin's view and SPEC 7.26 phase E's CSV export.
 func (q *Queries) ListThemeAuditEntries(ctx context.Context, limitCount int32) ([]InstanceThemeAudit, error) {
 	rows, err := q.db.Query(ctx, listThemeAuditEntries, limitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InstanceThemeAudit{}
+	for rows.Next() {
+		var i InstanceThemeAudit
+		if err := rows.Scan(
+			&i.ID,
+			&i.Action,
+			&i.UserID,
+			&i.TargetID,
+			&i.Data,
+			&i.Reason,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThemeAuditEntriesFor = `-- name: ListThemeAuditEntriesFor :many
+SELECT id, action, user_id, target_id, data, reason, at FROM instance_theme_audit
+WHERE action = $1
+ORDER BY at DESC
+LIMIT $2
+`
+
+type ListThemeAuditEntriesForParams struct {
+	Action     string `db:"action" json:"action"`
+	LimitCount int32  `db:"limit_count" json:"limit_count"`
+}
+
+// Rows for one action, newest first -- how an operator reads "did this admin veto anything
+// unusual" without paging the whole trail.
+//
+// Named List rather than Count: the first version was called CountThemeAuditEntriesFor while
+// selecting rows, so the generated method returned one InstanceThemeAudit and a caller
+// reaching for a tally would have got a row with no compiler error. The intent here is a
+// list, so the name says so.
+func (q *Queries) ListThemeAuditEntriesFor(ctx context.Context, arg ListThemeAuditEntriesForParams) ([]InstanceThemeAudit, error) {
+	rows, err := q.db.Query(ctx, listThemeAuditEntriesFor, arg.Action, arg.LimitCount)
 	if err != nil {
 		return nil, err
 	}
