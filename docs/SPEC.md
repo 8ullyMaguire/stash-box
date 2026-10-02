@@ -1,9 +1,9 @@
 # stash-box fork — SPEC
 
-**Status:** draft v0.3 — foundation, direction resolved (§6.1), vision amended (§7.17–§7.22, §7.24)
+**Status:** draft v0.4 — foundation, direction resolved (§6.1), vision amended (§7.17–§7.22, §7.24, §7.25)
 **Repo:** `~/code-local/go/stash-box` (clone of `github.com/stashapp/stash-box`)
 **Pinned upstream:** `b4b8aef2` ("Use setup-go native cache (#1250)", 2026-09-09)
-**Written:** 2026-09-28 · **Amended:** 2026-09-29 (§7.17–§7.22, mesh architecture) · 2026-10-01 (§7.24, curation completeness and preservation)
+**Written:** 2026-09-28 · **Amended:** 2026-09-29 (§7.17–§7.22, mesh architecture) · 2026-10-01 (§7.24, curation completeness and preservation) · 2026-10-02 (§7.25, discovery, instance theme and the instance finder)
 
 Every fact in §2 was measured on this host on the clone, not taken from the
 README or `CLAUDE.md`. Where those two disagree with measurement, measurement
@@ -1572,6 +1572,175 @@ like them exists here today — verified by search, not assumed:
 || Perceptual hashing / fingerprinting | **Yes** — `internal/service/fingerprint`, and pHash clusters already exist (see issues #814, #1177). The substrate for duplicate detection (§7.7). |
 
 ---
+
+## 7.25 Discovery, instance theme, and the instance finder (v0.4; amends §7.3 and §7.5)
+
+**Added 2026-10-02. Plan: `docs/plan/discovery-theme-finder.md`.**
+
+### 7.25.0 What was measured before this section was written, and what it changed
+
+The draft behind this section was written from this document rather than from the tree, and
+it guessed wrong in three places that matter. The measurements below were taken on
+2026-10-02 and they are the reason several parts of the draft are absent.
+
+| The draft assumed | Measured on this host |
+|---|---|
+| "**verify** which engine backs current search" | ParadeDB BM25 (`paradedb.match`) backs performer, scene, studio and tag search. Site search is plain SQL. |
+| "no vector extension was measured" | None is needed. Taste is sparse keyed weights in Postgres, not an embedding. |
+| gravity is "a vector over tags, studios, eras" | `internal/service/elo/gravity.go` computes a **four-factor product**: peer, personal, instance, trust. `taste.go` keys taste by entity prefix. |
+| Elo needs work per entity | `AllEntityTypes` already carries 7 types and votes work per type. |
+| trending / recommended-for-you | 38 mentions in code, and **no top-level GraphQL query** for any of it. |
+| theme, instance finder, vanguard theme tuning | `theme` has **zero** occurrences in migrations, code and schema. |
+
+**So the two real gaps are narrower and stranger than the draft's framing.** Search is not
+missing; a *recommendation surface* is. And "every entity, not just scenes" is not a
+plumbing task, it is a one-line type error: `EloMatchup.left` and `.right` are `Performer!`
+while `EloEntityType` has seven values, so the enum promises seven entities and the type
+system can express one. A scene matchup is **unrepresentable**, not unimplemented.
+
+### 7.25.1 Scope
+
+Discovery surfaces on every entity type that can carry a taste key, an instance theme that
+biases those surfaces with visible consent, and a public directory that helps a new user find
+the instance that suits them. Contribution quality, curation and federation are unchanged and
+remain in §7.8 onward.
+
+### 7.25.2 Search is neutral, and stays that way
+
+Gravity re-ranks **browse and recommendation** surfaces. It never touches **exact-match
+retrieval**: a user who types a name gets matches, not the instance's taste. The reason is
+that a theme that hides explicitly-requested results stops being a preference and becomes
+censorship, and the user has no way to tell the difference.
+
+This is a test, not a sentiment: `TestExactMatchSearchIsIdenticalWithGravityOnAndOff`.
+
+### 7.25.3 Recommendations: a normalised sum, not a product
+
+This **amends** §7.3 of this draft, which specified a pure product of gravity × peer ×
+personal × trust. That was wrong, and the error is worth recording rather than quietly
+fixing: **a product is zero if any factor is zero, and a brand-new user always has a zero
+personal factor.** A cold-start user would receive exactly nothing, which is precisely the
+population discovery matters most for.
+
+```
+score(e,u) = relevance(e, context) × ( w_G·gravity_i(e) + w_P·personal_u(e) + w_M·mesh(e) )
+             with w_G + w_P + w_M = 1, and w_G ≤ G_max
+```
+
+`Gravity()` stays a product for the callers that want a hard AND; the **ranker** uses the sum.
+Trust weights apply to the *signals feeding* each term — a high-trust user's votes count for
+more — never as a multiplier on the result, because a multiplier reintroduces the zero.
+
+Cold-start order, in the order a term is consulted: personal → instance theme → mesh trending.
+
+**Safeguards, each with a named test.** A diversity floor so a fixed share of every feed is
+exploration outside the user's top clusters. Freshness and decay, so old favourites do not
+dominate permanently. An explanation on **every** result, with gravity-sourced items labelled
+as such. User controls: the gravity slider, "not interested", "never show this tag/studio",
+and reset-my-taste-profile. Taste data is the user's to export, delete, and carry to another
+instance.
+
+### 7.25.4 The theme object
+
+A versioned record: name, description, a **gravity vector**, `G_max`, and a changelog. Every
+change is a new version with an author, a timestamp and a diff, and the history is visible to
+the instance's users.
+
+**The vector is a set of taste keys with weights**, reusing the key space `elo.taste` already
+defines — not a new vector space and not an embedding. This is the adaptation the measurement
+forced, and it is a cheap one: the theme becomes a row, not a subsystem.
+
+Stored as one versioned row per change (`111_instance_theme`), with `g_max` bounded by CHECK,
+`max_step` bounded by CHECK, and **`max_step <= g_max` as a third CHECK**. That last one is a
+real invariant rather than decoration: a step larger than the cap would let one delegated
+change move a single axis by the full strength of the pull, which is the unbounded shift the
+guard exists to prevent.
+
+### 7.25.5 Who sets the theme — and why this reverses a recorded decision
+
+**This reverses v0.3 §7.20.** That section recorded the owner twice refusing vanguards a
+weighted say over gravity, and a third proposal that "should find a decision rather than an
+argument." The owner has now asked for vanguards to help set the theme. The old rule is not
+deleted; this section reconciles it.
+
+| Actor | Power |
+|---|---|
+| **Admin / operator** | Full control of theme, `G_max`, and the delegation list. Final veto. |
+| **Delegated vanguard** | **Proposes** and tunes changes **within bounds the admin sets**. Explicit grant, revocable, expiring. |
+| Everyone else | Sees the theme and its history, and tunes their own slider. No influence on the theme. |
+
+A vanguard is high **resonance** with the theme, high trust, **and** a high contribution
+score — all three. Status is earned, lost and regained, and the operator may override.
+
+**Delegation is not automatic influence.** Vanguards are selected for agreeing with the theme,
+so unbounded power over it is a closed loop that narrows and ossifies. Delegation therefore
+carries seven guards, each with a named test:
+
+1. **Bounded step size** — `TestADelegatedChangeCannotMoveOneAxisFurtherThanMaxStep`
+2. **Rate limit** — `TestDelegatedChangesAreRateLimitedPerWindow`
+3. **Timelock and veto** — `TestAProposalIsAppliedOnlyAfterTheTimelockAndNotVetoed`
+4. **Seat cap and term limits** — `TestTheDelegatedSeatCapAndTermLimitAreEnforced`
+5. **Independence** — `TestAResonanceBuiltFromBlocVotesDoesNotQualify`. Resonance counts only
+   signals from the user's own activity; votes cast inside a vanguard bloc are excluded,
+   because mutual boosting would select for exactly the narrowness being guarded against.
+6. **Drift report** — `TestTheDriftReportMeasuresDistanceFromTheOriginalVersion`. The
+   instance publishes how far the theme has moved, who moved it, and how many feeds changed
+   materially. Capture becomes a number rather than a feeling.
+7. **Audit** — `TestEveryThemeProposalApplicationAndVetoIsAudited`, in the same row shape as
+   `mod_audit`, so there is one trail format.
+
+**If the owner wants vanguards to hold theme power without admin delegation, say so
+explicitly.** That is a bigger change than this makes and it removes guard 3.
+
+### 7.25.6 The pull, with consent
+
+The pull is real, bounded and visible. A user-facing slider — *Personal ⟷ Instance ⟷ Mesh* —
+whose default sits **mid-way, not at the cap**. `G_max` bounds the theme end and cannot be
+bypassed. Gravity **re-ranks and never removes**: nothing is hidden for being off-theme
+(`TestGravityNeverFiltersItOnlyRanks`). Gravity-sourced recommendations are labelled, because
+a user who cannot tell they are being steered is not consenting. Onboarding explains the theme
+exists and shows the slider. Quest priority and preservation preference bend toward the theme,
+but off-theme entities are never un-curatable. A user who finds the pull wrong is routed to
+the instance finder and can take their fingerprint with them.
+
+### 7.25.7 Instance finder
+
+A short **taste quiz** with no account: pick-what-you-like cards, pairwise preference rounds
+reusing the existing matchup UI, tag toggles, and hard exclusions applied before anything is
+shown. **The fingerprint is computed in the browser.** The client downloads instances'
+published taste profiles and computes similarity **locally**, so the user's taste is never sent
+to anyone to obtain a match — and the server has no endpoint that accepts raw quiz answers
+(`TestTheServerHasNoEndpointThatAcceptsRawQuizAnswers`).
+
+Results are ranked with a **"why it fits"** explanation and an explicit **"what doesn't fit"**
+list. Filters cover language, content policy, size and activity, access model, uptime,
+moderation style, and whether the instance accepts new members. A user can preview a sample
+recommendation set from public metadata before joining, and joining in one flow can hand over
+the fingerprint so the first feed is already personal.
+
+**Directory rules, so the finder cannot be gamed into a monopoly funnel.** Profiles are
+**signed and computed**, not self-described — an instance cannot claim a taste its data does
+not show. **No pay-to-rank**: ordering is fit first, under rules that apply to every instance.
+An **anti-concentration slot** surfaces "a smaller community that fits" so the largest
+instance is not automatically first. Uncertainty is stated rather than hidden. A user can
+re-run the finder as their taste drifts and move between instances carrying the fingerprint.
+
+### 7.25.8 Privacy
+
+Taste fingerprints are sparse vectors with provenance, computed locally and shared only on
+opt-in, pseudonymous by default. **Only anonymised aggregates leave an instance** — a
+published taste profile is a population statistic, never a user's. Identity-level aggregates
+go to the commons; no per-user trace crosses the boundary. This is the §7A principle applied
+to taste.
+
+### 7.25.9 Explicitly not in this section
+
+**Search's backing engine** — it works, on BM25, on four entity types; §7.25 does not touch
+it. **A vector or embedding store** — measurement showed the sparse taste keys are the right
+representation, and open decision 2 of the draft is therefore closed rather than deferred.
+**The 100-item contribution-quality list** — dispositioned in the intake review, not adopted
+here; bulk rollback belongs to §7.24.7 and real-money bounties remain rejected. **§7.24.16's
+held points** — unbuilt, and phase-3a owns the migration number.
 
 ## 7A. The commons half of the cross-repo alignment
 
