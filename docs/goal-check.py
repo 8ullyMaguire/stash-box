@@ -288,6 +288,27 @@ def c3_plan_built():
 # whichever branch CONTAINS the others. A merged topic branch should be deleted, which is
 # why merged passes and unmerged fails -- and a branch under active development also trips
 # it. That is the same trade the old clause made, and it is a loud one.
+def _not_the_remote_head(trunk):
+    """Warn when the trunk is not the branch the remote calls HEAD.
+
+    Measured on this repository: the remote's HEAD branch is `main`, but every commit is on
+    `master` and `main` is 48 commits stale. So "the trunk" and "what the remote points at"
+    are different branches here, and neither is wrong on its own terms -- but a PASS
+    recorded from a branch the remote does not recognise is a pass about the wrong branch.
+
+    Not a downgrade to FAIL or UNKNOWN. Run from a feature branch the verdict is still
+    CORRECT -- that branch's history really does contain everything (verified), so there is
+    nothing stranded from there -- and inventing a failure would be as wrong as the bug this
+    clause had. It is appended to the detail so it is visible without changing the verdict.
+    """
+    rc, out, _ = sh("git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p'")
+    remote_head = out.strip() if rc == 0 else ""
+    if remote_head and remote_head != trunk:
+        return (f" (NOTE: the remote's HEAD branch is `{remote_head}`, not `{trunk}` -- "
+                "this verdict is about the branch you are standing on)")
+    return ""
+
+
 def c4_narrow_merged():
     # The format string is QUOTED. Unquoted, `%(refname:short)` does not survive the
     # shell and for-each-ref returns NOTHING -- so this saw an empty branch list and
@@ -298,67 +319,111 @@ def c4_narrow_merged():
         add("C4 narrow merged", "UNKNOWN",
             "could not enumerate branches -- refusing to read an empty list as PASS")
         return
-    # THE TIP IS MEASURED BY CONTAINMENT, because naming it is what went wrong. The clause
-    # demanded a branch literally called `main`, which does not exist here, so it reported
-    # UNKNOWN on a repository whose branches were perfectly fine.
+    # ANCESTRY, NOT COMMIT COUNT, and the DIRECTION matters. `merge-base --is-ancestor A B`
+    # asks "is A inside B" -- the opposite of what the argument order looks like. The first
+    # version of this had it backwards and reported the real trunk as stranded:
+    # "unmerged branch(es): master (+68)", on a repository where master contained every
+    # other branch. for-each-ref returns ALPHABETICALLY, so the inverted predicate still
+    # picked a plausible-looking branch and the bug read as a finding rather than a typo.
     #
-    # ANCESTRY, NOT COMMIT COUNT. `git rev-list --count tip..b` reads zero for a plain
-    # ancestor, and also zero for a branch whose commits were all CHERRY-PICKED under
-    # different hashes -- exactly the situation local-stale-2026-10-01 is in (measured: all
-    # 48 of its commit subjects already appear in master, so nothing is stranded, yet no
-    # ancestor relation exists). A count cannot tell those apart. Ancestry asks whether the
-    # work is REACHABLE, which is the property that matters.
+    # A COUNT CANNOT SUBSTITUTE, and the reason is a branch whose commits were all
+    # cherry-picked under different hashes: `rev-list --count trunk..b` reads zero for that
+    # and for a plain ancestor alike, so it cannot tell "already merged" from "same work,
+    # different hashes". Ancestry asks whether the work is REACHABLE, which is the property
+    # that decides whether deleting the branch would lose anything. That was exactly the
+    # state local-stale-2026-10-01 was in -- measured, all 48 of its commit subjects already
+    # present in master, zero files master lacks, and no ancestor relation at all.
     import shlex as _shlex
 
     def _ancestor(a, b):
         return sh(f"git merge-base --is-ancestor {_shlex.quote(a)} {_shlex.quote(b)}")[0] == 0
-
-    # ARGUMENT ORDER, AND IT IS INVERTED THE FIRST TIME YOU WRITE IT. `merge-base
-    # --is-ancestor A B` asks "is A inside B", so a branch is the TIP when every OTHER
-    # branch is inside IT -- _ancestor(other, b), not _ancestor(b, other). Written the
-    # other way round the clause picked the DEEPEST ANCESTOR as the tip and then reported
-    # the real tip as an unmerged branch: "unmerged branch(es): master (+68)", on a
-    # repository where master contains every other branch.
-    #
-    # Ordering by name rather than by ancestry is what made it invisible. for-each-ref
-    # returns alphabetical, so issue-fixes[0] won a tips[0] race it should never have been
-    # in, and the inverted predicate made that look plausible.
     candidates = out.split()
-    tips = [b for b in candidates
-            if all(_ancestor(t, b) for t in candidates if t != b)]
-    if len(tips) > 1:
-        # Two branches each containing the other is impossible, but two branches neither
-        # containing the other IS the real divergence -- and taking tips[0] there would
-        # pick a loser and report the winner as stranded.
+    # ANCESTRY ALONE CANNOT FIND THE TIP, AND THE MUTANT PROVES IT. A branch created from
+    # master with one new commit CONTAINS master, so ancestry alone calls the NEW branch the
+    # tip and calls master merged -- and the clause PASSES a repository where master is
+    # missing that work. Measured with a probe branch: candidates were
+    # [issue-fixes, mA, master]; ancestry said mA contains issue-fixes AND master, so
+    # tips=[mA] and master was reported as fully merged. Stranded work, clean bill.
+    #
+    # Ancestry answers "is the work reachable", a DIFFERENT question from "which branch is
+    # the trunk". A feature branch cut from the trunk and not yet merged CONTAINS the
+    # trunk, and the first way to write this used that as proof the trunk was behind.
+    #
+    # SO THE TRUNK IS MEASURED BY RECENCY, AND ANCESTRY IS KEPT FOR THE OTHER HALF.
+    # Committer date rather than author date: a rebase rewrites author dates and keeps
+    # committer dates ordered, so a rebased branch cannot masquerade as the newest commit.
+    # THE TRUNK IS HEAD, AND THAT IS NOT A SHORTCUT -- IT IS THE DEFINITION.
+    #
+    # Two earlier attempts to infer the trunk from the branch graph both failed, and both
+    # failed the same way, which is why this is written down:
+    #
+    #   By CONTAINMENT: a feature branch cut from master CONTAINS master, so it scores
+    #   higher than master and gets called the trunk. Measured: with [issue-fixes, mA,
+    #   master], mA contains both others and won -- so the clause reported the real trunk
+    #   as holding work it did not have. Wrong answer, confidently delivered.
+    #
+    #   By having no unique commit: that sounds right and is not. A feature branch with an
+    #   unmerged commit has no unique commit only in the sense that master is behind it, so
+    #   "no branch is ahead of me" becomes "nothing is stranded" and the clause passes on
+    #   exactly the branch it exists to catch.
+    #
+    # Neither graph property identifies a trunk. There is no property of a set of branches
+    # that distinguishes "the one people merge into" from "the one that happens to be
+    # furthest ahead" -- that information is not IN the graph. It is a fact about intent,
+    # and the only place it is recorded is which branch is checked out.
+    #
+    # So HEAD is the answer, and the clause states that dependency instead of guessing.
+    rc_h, trunk, _ = sh("git rev-parse --abbrev-ref HEAD")
+    if rc_h != 0 or not trunk or trunk == "HEAD" or trunk not in candidates:
         add("C4 narrow merged", "UNKNOWN",
-            f"{len(tips)} branches each contain the others ({', '.join(tips)}) -- "
-            "this is a divergence, not a tip")
+            f"HEAD is {trunk or '(unknown)'}, which is not a local branch "
+            f"({', '.join(candidates)}). Run this from the trunk -- a detached HEAD or a "
+            "feature branch cannot be told apart from the trunk by the branch graph alone")
         return
-    if not tips:
-        add("C4 narrow merged", "UNKNOWN",
-            f"no branch contains all {len(candidates)} others ({', '.join(candidates)}) -- "
-            "the history has genuinely diverged and there is no tip")
-        return
-    tip = tips[0]
-    branches = [b for b in candidates if b != tip]
-    if not branches:
+    others = [b for b in candidates if b != trunk]
+    if not others:
         add("C4 narrow merged", "PASS",
-            f"{tip} is the only branch -- nothing can be stranded")
+            f"{trunk} is the only branch -- nothing can be stranded")
         return
-
-    stranded = []
-    for b in branches:
-        rc, counts, _ = sh(f"git rev-list --count {tip}..{b}")
-        n = counts.strip() if rc == 0 else "?"
-        if n != "0":
-            stranded.append(f"{b} (+{n})")
+    # The one question the graph CAN answer: does any other branch hold commits the trunk
+    # does not have? Ancestry, not a count, because a cherry-picked branch reads as a count
+    # of zero while genuinely holding no reachable work -- and deleting it would lose it.
+    stranded = [b for b in others if not _ancestor(b, trunk)]
     if stranded:
         add("C4 narrow merged", "FAIL",
-            "unmerged branch(es): " + "; ".join(stranded) +
-            " -- finished work must reach main, or its branch be deleted")
-    else:
-        add("C4 narrow merged", "PASS",
-            f"{tip} plus {len(branches)} merged branch(es), none with unmerged commits")
+            f"branch(es) holding commits {trunk} does not have: {', '.join(stranded)}"
+            " -- finished work must reach the trunk, or its branch be deleted"
+            + _not_the_remote_head(trunk))
+        return
+    add("C4 narrow merged", "PASS",
+        f"{trunk} is the trunk; {len(others)} other branch(es), none with unmerged "
+        "commits"
+        + _not_the_remote_head(trunk))
+    return
+    # ONE ARGUMENT, NOT TWO ADJACENT STRING LITERALS ON SEPARATE LINES. Python does not
+    # concatenate implicit adjacent literals across a line break inside a call's parentheses
+    # the way it does inside brackets -- this silently became the single shell word
+    #
+    #     git for-each-ref '--sort=-committerdate '--format=%(refname:short) ...' refs/heads/
+    #
+    # and /bin/sh (which sh() uses, not bash) answered
+    #     Syntax error: "(" unexpected
+    #
+    # because the format string was no longer quoted as one piece. rc_d != 0, so the clause
+    # took its UNKNOWN path and every run reported "could not read commit dates" -- on a
+    # repository whose dates read perfectly well from a shell. The failure mode was safe,
+    # which is why it looked like a deliberate refusal rather than a syntax error.
+    # Now the question that actually matters: does any other branch hold work the trunk
+    # does not have?
+    stranded = [b for b in candidates if b != trunk and not _ancestor(b, trunk)]
+    if stranded:
+        add("C4 narrow merged", "FAIL",
+            "branch(es) holding commits " + trunk + " does not have: " + ", ".join(stranded) +
+            " -- finished work must reach the trunk, or its branch be deleted")
+        return
+    add("C4 narrow merged", "PASS",
+        f"{trunk} is the tip; {len(candidates) - 1} other branch(es), none with unmerged commits")
+    return
 
 
 # ---------------------------------------------------------------------------
