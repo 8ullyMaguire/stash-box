@@ -449,6 +449,16 @@ type Instance struct {
 	UpdatedAt           pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 
+type InstanceTasteProfile struct {
+	InstanceID  uuid.UUID          `db:"instance_id" json:"instance_id"`
+	Vector      json.RawMessage    `db:"vector" json:"vector"`
+	SampleSize  int                `db:"sample_size" json:"sample_size"`
+	Provenance  json.RawMessage    `db:"provenance" json:"provenance"`
+	ComputedAt  pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
+	PublishedAt pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	Signature   *string            `db:"signature" json:"signature"`
+}
+
 type InstanceTasteVector struct {
 	InstanceID uuid.UUID          `db:"instance_id" json:"instance_id"`
 	Dimensions int                `db:"dimensions" json:"dimensions"`
