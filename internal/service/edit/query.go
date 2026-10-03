@@ -59,11 +59,35 @@ func (s *Edit) QueryEdits(ctx context.Context, filter models.EditQueryInput) ([]
 	}
 
 	// Apply sort
-	sortField := "created_at"
-	sortDir := "DESC"
-	if filter.Sort != "" {
+	//
+	// The column is chosen by an EXPLICIT switch, not by lowercasing the enum value. The GraphQL name and the
+	// column name disagree for the vote sort -- `vote_count` in the schema, `votes` in the database
+	// (migration 05) -- so lowercasing emits `ORDER BY edits.vote_count`: a runtime SQL error on every call,
+	// never a compile error, and therefore invisible to vet, gofmt and the compiler.
+	//
+	// The default is an error rather than a fallback to created_at. A sort nobody asked for is better than a
+	// sort that silently disagrees with the request, and gqlgen generates an `_UNKNOWN` sentinel so an
+	// unrecognised value is genuinely reachable.
+	var sortField string
+	switch filter.Sort {
+	case models.EditSortEnumCreatedAt:
+		sortField = "created_at"
+	case models.EditSortEnumUpdatedAt, models.EditSortEnumClosedAt:
+		// Nullable columns, so COALESCE below keeps them in one contiguous order instead of
+		// grouping every NULL at one end.
 		sortField = strings.ToLower(filter.Sort.String())
+	case models.EditSortEnumVoteCount:
+		// NOT `vote_count`. The denormalised score lives in `edits.votes`, kept current by the
+		// `update_vote_count()` trigger from migration 17, which sums ACCEPT as +1 and REJECT as -1.
+		// Sorting by it therefore needs no join to `edit_votes`.
+		sortField = "votes"
+	case "":
+		sortField = "created_at"
+	default:
+		return nil, fmt.Errorf("unhandled edit sort %q", filter.Sort.String())
 	}
+
+	sortDir := "DESC"
 	if filter.Direction != "" {
 		sortDir = strings.ToUpper(filter.Direction.String())
 	}

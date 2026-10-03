@@ -341,6 +341,18 @@ enum EditSortEnum {
   CREATED_AT
   UPDATED_AT
   CLOSED_AT
+  """
+  Order by community score, most-disputed first.
+
+  The score is the sum over votes: ACCEPT is +1, REJECT is -1, ABSTAIN contributes 0. It is maintained
+  on `edits.votes` by the `update_vote_count()` trigger from migration 17, so this sort reads a single
+  column and needs no join.
+
+  The GraphQL name and the column name DISAGREE -- `vote_count` here, `votes` in the database -- so the
+  service maps this value EXPLICITLY. Deriving the column by lowercasing the enum would emit
+  `ORDER BY edits.vote_count`, which is a runtime SQL error on every call rather than a compile error.
+  """
+  VOTE_COUNT
 }
 
 enum UserVotedFilterEnum {

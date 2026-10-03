@@ -2632,17 +2632,28 @@ const (
 	EditSortEnumCreatedAt EditSortEnum = "CREATED_AT"
 	EditSortEnumUpdatedAt EditSortEnum = "UPDATED_AT"
 	EditSortEnumClosedAt  EditSortEnum = "CLOSED_AT"
+	// Order by community score, most-disputed first.
+	//
+	// The score is the sum over votes: ACCEPT is +1, REJECT is -1, ABSTAIN contributes 0. It is maintained
+	// on `edits.votes` by the `update_vote_count()` trigger from migration 17, so this sort reads a single
+	// column and needs no join.
+	//
+	// The GraphQL name and the column name DISAGREE -- `vote_count` here, `votes` in the database -- so the
+	// service maps this value EXPLICITLY. Deriving the column by lowercasing the enum would emit
+	// `ORDER BY edits.vote_count`, which is a runtime SQL error on every call rather than a compile error.
+	EditSortEnumVoteCount EditSortEnum = "VOTE_COUNT"
 )
 
 var AllEditSortEnum = []EditSortEnum{
 	EditSortEnumCreatedAt,
 	EditSortEnumUpdatedAt,
 	EditSortEnumClosedAt,
+	EditSortEnumVoteCount,
 }
 
 func (e EditSortEnum) IsValid() bool {
 	switch e {
-	case EditSortEnumCreatedAt, EditSortEnumUpdatedAt, EditSortEnumClosedAt:
+	case EditSortEnumCreatedAt, EditSortEnumUpdatedAt, EditSortEnumClosedAt, EditSortEnumVoteCount:
 		return true
 	}
 	return false
