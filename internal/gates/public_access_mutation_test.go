@@ -8,6 +8,7 @@
 package gates_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,7 +88,16 @@ func TestThePublicAccessGrantCanBeWidened(t *testing.T) {
 		"-run", "TestAnonymousPublicAccessGrantsReadOnly|TestAnonymousReadIsRefusedWhenPublicAccessIsOff",
 		"./internal/auth/")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "MUTATION_GATE_CHILD=1")
+	// AN ISOLATED DATABASE, created and dropped by the helper.
+	//
+	// Without this the child shared the suite's database, and its TestMain `pgDropAll` tore the schema
+	// down underneath whatever ran concurrently. That produced three false failures in one session, none
+	// of them related to this gate. `POSTGRES_NODROP` is not the fix: it suppresses the TEARDOWN, while
+	// the startup drop still runs.
+	//
+	// `MUTATION_GATE_CHILD=1` is PRESERVED: the child uses it to avoid re-entering this gate, and dropping
+	// it would recurse.
+	cmd.Env = testutil.IsolatedChildEnv(context.Background(), t)
 
 	out, runErr := cmd.CombinedOutput()
 	fmt.Printf("public-access gate: go test err=%v\n%s\n", runErr, tail(string(out), 20))
