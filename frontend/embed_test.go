@@ -135,3 +135,25 @@ func TestSelectUIRejectsATreeWithNoBuildDirectory(t *testing.T) {
 		t.Fatal("a tree whose build/ is missing must not be selected as the UI")
 	}
 }
+
+// TestTheCommittedPlaceholderFileMatchesTheConstant removes a real duplication hazard.
+//
+// The placeholder is defined twice on disk: as a Go constant and as the file that
+// `//go:embed all:placeholder` reads. The fallback serves the FILE, and
+// TestBuiltAgreesWithWhatIsServed compares against the CONSTANT, so a mismatch is not a
+// cosmetic difference — Built() starts disagreeing with what is served, in exactly the
+// clone this whole change exists to serve. Found by running the suite in a fresh clone,
+// where it failed with Built()=false and a non-placeholder index.
+//
+// The constant is the definition and the file is generated from it; this test is what
+// keeps them from drifting.
+func TestTheCommittedPlaceholderFileMatchesTheConstant(t *testing.T) {
+	onDisk, err := fs.ReadFile(placeholderFS, "placeholder/index.html")
+	if err != nil {
+		t.Fatalf("the committed placeholder is what a clone serves; it must be readable: %v", err)
+	}
+	if string(onDisk) != PlaceholderIndex {
+		t.Errorf("frontend/placeholder/index.html has drifted from PlaceholderIndex in embed.go\n file: %d bytes, constant: %d bytes\n the constant is the definition; regenerate the file from it",
+			len(onDisk), len(PlaceholderIndex))
+	}
+}
