@@ -6,7 +6,17 @@ tests/__coverage__/
 tests/**/*.jsx
 .eslintcache
 .env*.local
-build
+# vite's outDir. The CONTENTS are ignored rather than the directory itself, because git
+# cannot re-include a file whose parent directory is excluded (measured: `build` plus
+# `!build/.stashbox-placeholder` still reports the file ignored) and cannot track an
+# empty directory at all. Excluding `build/*` and negating the one file below is the only
+# way to get a tracked file into a gitignored directory.
+#
+# The sentinel is what keeps `//go:embed all:build` satisfiable in a clone with no
+# frontend build (SPEC 2.2, item #12). vite empties this directory on every run --
+# it deletes even dotfiles, measured -- so `make ui` recreates it; see the ui target.
+build/*
+!build/.stashbox-placeholder
 *.swp
 playwright-report/
 test-results/

@@ -129,13 +129,11 @@ lint:
 pre-ui:
 	cd frontend && pnpm install
 
-# The `all:` in frontend/embed.go lets frontend/build/ be satisfied by a dot-prefixed
-# sentinel, which is what makes a clean clone compile (SPEC §2.2, item #12). vite owns
-# build/ as its outDir and empties it on every run -- it deletes even dotfiles, measured --
-# so the sentinel is re-created here, and ONLY when it is missing: creating it alongside a
-# real index.html would put the two states that must never coexist back together.
 ui:
 	cd frontend && pnpm build
+	# vite empties build/ on every run, including dotfiles (measured), which would
+	# leave `go build` failing at module load again. Restore the embed sentinel that
+	# frontend/.gitignore deliberately keeps tracked.
 	@test -e build/.stashbox-placeholder || cp placeholder/.stashbox-placeholder build/.stashbox-placeholder
 
 ui-start:

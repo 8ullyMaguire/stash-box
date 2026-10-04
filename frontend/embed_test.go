@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // TestTheEmbeddedFSServesAnIndex is the gate for SPEC §2.2 / item #12.
@@ -76,5 +77,61 @@ func TestTheSentinelIsNotServed(t *testing.T) {
 		if _, err := fs.Stat(FS, p); err == nil {
 			t.Errorf("%s must not be reachable through FS; it exists only to satisfy the embed pattern", p)
 		}
+	}
+}
+
+// TestSelectUIChoosesThePlaceholderWhenThereIsNoBuild is the test whose absence let a
+// mutant survive.
+//
+// selectUI is the whole decision, so both of its answers have to be observed. A tree with
+// a real index.html serves that build; a tree holding only the sentinel does not, and must
+// fall through to the placeholder rather than serving a directory with no index in it.
+//
+// The sentinel is what makes a dotfile-only build directory legal, so the "no build" case
+// is built here rather than assumed: it is exactly the shape a clean clone is in.
+func TestSelectUIChoosesThePlaceholderWhenThereIsNoBuild(t *testing.T) {
+	onlySentinel := fstest.MapFS{
+		"build/" + sentinelName: &fstest.MapFile{Data: []byte("sentinel")},
+	}
+
+	if ui, ok := selectUI(onlySentinel); ok {
+		index, _ := fs.ReadFile(ui, "index.html")
+		t.Fatalf("a tree with no index.html must not be selected as the UI (Built()=true); it served %.60q", string(index))
+	}
+}
+
+// TestSelectUIChoosesARealBuildWhenThereIsOne is the other half, and it is the half that
+// was previously untested: every test ran against the developer's tree, so "always true"
+// and "correct" were indistinguishable.
+func TestSelectUIChoosesARealBuildWhenThereIsOne(t *testing.T) {
+	withBuild := fstest.MapFS{
+		"build/index.html":  &fstest.MapFile{Data: []byte("<!doctype html><html></html>")},
+		"build/assets/a.js": &fstest.MapFile{Data: []byte("console.log(1)")},
+	}
+
+	ui, ok := selectUI(withBuild)
+	if !ok {
+		t.Fatal("a tree with build/index.html must be selected as the UI")
+	}
+	index, err := fs.ReadFile(ui, "index.html")
+	if err != nil {
+		t.Fatalf("the selected UI must be ROOTED at build/, so index.html reads directly: %v", err)
+	}
+	if !strings.Contains(string(index), "<html") {
+		t.Fatalf("expected the real index, got %.60q", string(index))
+	}
+	if _, err := fs.ReadFile(ui, "assets/a.js"); err != nil {
+		t.Fatalf("assets must be readable under the served root: %v", err)
+	}
+}
+
+// TestSelectUIRejectsATreeWithNoBuildDirectory covers the case that actually broke the
+// module on a clean clone: `build/` absent altogether.
+func TestSelectUIRejectsATreeWithNoBuildDirectory(t *testing.T) {
+	if _, ok := selectUI(fstest.MapFS{}); ok {
+		t.Fatal("an empty tree must not be selected as the UI")
+	}
+	if _, ok := selectUI(fstest.MapFS{"placeholder/index.html": &fstest.MapFile{Data: []byte("x")}}); ok {
+		t.Fatal("a tree whose build/ is missing must not be selected as the UI")
 	}
 }
