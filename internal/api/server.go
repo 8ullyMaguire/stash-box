@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 	"crypto/tls"
-	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/pprof"
 	"os"
@@ -135,7 +135,7 @@ func redirect(w http.ResponseWriter, req *http.Request) {
 	http.Redirect(w, req, target, http.StatusPermanentRedirect)
 }
 
-func Start(fac service.Factory, ui embed.FS) {
+func Start(fac service.Factory, ui fs.FS) {
 	r := chi.NewRouter()
 	r.Use(otelchi.Middleware("", otelchi.WithChiRoutes(r)))
 

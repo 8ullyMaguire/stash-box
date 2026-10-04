@@ -1,7 +1,6 @@
 package api
 
 import (
-	"embed"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -13,7 +12,12 @@ import (
 )
 
 type rootRoutes struct {
-	ui    embed.FS
+	// ui is the compiled-in web UI, already rooted at the directory to serve.
+	//
+	// It is an fs.FS rather than an embed.FS because frontend.FS may be a fallback: on a
+	// clone with no frontend build, the committed placeholder is served instead of the
+	// real UI (SPEC §2.2, item #12). An embed.FS would claim "compiled in" and be wrong.
+	ui    fs.FS
 	index []byte
 }
 
@@ -47,11 +51,11 @@ func (rr rootRoutes) Routes(fac service.Factory) chi.Router {
 
 func (rr rootRoutes) assets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Cache-Control", "max-age=604800000")
-	uiRoot, err := fs.Sub(rr.ui, "build")
-	if err != nil {
-		panic(error.Error(err))
+	if rr.ui == nil {
+		http.NotFound(w, r)
+		return
 	}
-	http.FileServer(http.FS(uiRoot)).ServeHTTP(w, r)
+	http.FileServer(http.FS(rr.ui)).ServeHTTP(w, r)
 }
 
 func (rr rootRoutes) app(w http.ResponseWriter, r *http.Request) {
@@ -82,8 +86,16 @@ func renderIndex(indexFile []byte) []byte {
 	return []byte(output.String())
 }
 
-func getIndex(ui embed.FS) []byte {
-	indexFile, err := ui.ReadFile("build/index.html")
+// getIndex reads the SPA index, panicking if there is none.
+//
+// Returning nil would move this failure from startup to the first request, and the only
+// way to reach it is a caller that wired the router with no UI at all — a programmer
+// error, so it panics like one instead of serving an empty page forever.
+func getIndex(ui fs.FS) []byte {
+	if ui == nil {
+		panic("api: no UI filesystem supplied")
+	}
+	indexFile, err := fs.ReadFile(ui, "index.html")
 	if err != nil {
 		panic(error.Error(err))
 	}

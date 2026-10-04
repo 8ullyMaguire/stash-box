@@ -1,0 +1,3 @@
+This file keeps //go:embed all:build satisfiable in a tree with no frontend
+build. It is dot-prefixed so it is never itself embedded or served.
+`make ui` copies it into frontend/build/ after vite empties that directory.
