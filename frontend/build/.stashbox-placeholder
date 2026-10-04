@@ -1,0 +1,4 @@
+This file keeps `//go:embed all:build` satisfiable in a clone with no frontend
+build (SPEC 2.2, item #12). It is dot-prefixed so it is never itself embedded
+or served. vite empties frontend/build/ on every run -- including dotfiles,
+measured -- so `make ui` copies this back afterwards.
