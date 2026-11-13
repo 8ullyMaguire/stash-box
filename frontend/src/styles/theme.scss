@@ -19,7 +19,11 @@ $theme-colors: (
   "danger": $danger,
   "dark": $dark,
 );
-$link-color: #48aff0;
+// The per-palette token, not a hex. Five places still ask for $link-color directly (the edit card, App.scss's two
+// link rules, and the two below), and a hex here overrode the palette everywhere it was used: the live login card
+// kept painting #48aff0 at 2.27:1 on the light body after the tokens had been fixed. Nothing in this file runs a
+// Sass function on the variable, so a var() reference compiles cleanly.
+$link-color: var(--sb-link);
 $link-hover-color: $link-color;
 $pre-color: var(--sb-text);
 $popover-bg: $secondary;
