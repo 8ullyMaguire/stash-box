@@ -340,6 +340,17 @@ hr {
   }
 }
 
+// THE SAME MISTAKE AS REACT-SELECT, ONE LAYER DOWN. Above, the label takes the theme's text colour; below, bootstrap 4
+// still paints the control itself `background-color: #fff` (a literal, not a token), so the dark palette put
+// `#f5f8fa` labels on a white input: 1.06:1, two nodes on `/`, measured 2026-11-14 by the first dark-theme sweep.
+// Text and surface have to be named together, or the text is correct against the page and wrong against the box it
+// sits in. `--sb-textfield-bg` is the palette's own field tint, so both themes get a pair chosen for them.
+.form-control,
+.form-select {
+  background-color: var(--sb-textfield-bg);
+  color: var(--sb-text);
+}
+
 .form-control {
   &-plaintext {
     color: var(--sb-text);
