@@ -91,6 +91,13 @@ by 2-3x.
 
 ### 2.2 The build DOES NOT WORK on a clean clone
 
+> **Correction 2026-11-23, read before acting on this heading.** The failure below is a property of a *clean clone
+> of this checkout* (the `go:embed build` placeholder, §408). It is **not** a claim that the estate has no running
+> Stash-box. The live `stashdb.polarisocial.xyz` path was probed on 2026-11-23: upstream `127.0.0.1:9998`
+> answered `/healthz` with HTTP 200 while the systemd unit named `stash-box` reported `inactive`, so the live
+> process is owned by a different unit/container and must be identified before any deploy claim. Do not "fix"
+> this spec by deleting the clean-clone caveat, and do not describe the project as undeployed.
+
 This is the single most important practical fact in this spec, and it is not
 mentioned in either the README or `CLAUDE.md`.
 
