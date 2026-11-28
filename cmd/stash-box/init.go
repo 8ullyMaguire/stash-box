@@ -78,7 +78,10 @@ Please ensure this database is created and available, or change the connection s
 
 	missingEmail := config.GetMissingEmailSettings()
 	if len(missingEmail) > 0 {
-		fmt.Printf("RequireActivation is set to true, but the following required settings are missing: %s\n", strings.Join(missingEmail, ", "))
+		fmt.Printf("require_activation is true but required email settings are missing (%s): "+
+			"set email_host and email_from, or set require_activation to false\n",
+			strings.Join(missingEmail, ", "))
+		os.Exit(1)
 	}
 
 	missingAutocert := config.GetMissingAutocertSettings()

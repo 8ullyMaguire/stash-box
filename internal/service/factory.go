@@ -28,6 +28,7 @@ import (
 	"github.com/stashapp/stash-box/internal/email"
 	"github.com/stashapp/stash-box/internal/image/croptemplate"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/access"
 	"github.com/stashapp/stash-box/internal/service/activity"
 	"github.com/stashapp/stash-box/internal/service/authored"
 	"github.com/stashapp/stash-box/internal/service/award"
@@ -468,6 +469,12 @@ func (f *Factory) trustSvc() *trust.Trust {
 	return svc.WithReferral(func(ctx context.Context, inviteeID uuid.UUID, level trust.LevelEnum) error {
 		return invite.NewReferral(queries.New(f.db), svc).Pay(ctx, inviteeID, level)
 	})
+}
+
+// Access returns the access-tier service. The tier state itself is package-level in
+// access; this accessor supplies only the database handle for the daily refresh.
+func (f *Factory) Access() *access.Service {
+	return access.NewService(queries.New(f.db))
 }
 
 // Metrics returns the instance-metrics service (spec section 16.2).

@@ -97,6 +97,7 @@ internal/database/migrations/postgres/97_expected_totals.up.sql
 internal/database/migrations/postgres/98_lint_quest_definitions.up.sql
 internal/database/migrations/postgres/99_fingerprint_corroboration.up.sql
 internal/database/migrations/postgres/100_bounty_pricing_audit.up.sql
+internal/database/migrations/postgres/100_performer_aliases_case_insensitive.up.sql
 internal/database/migrations/postgres/102_field_verification_cascade.up.sql
 internal/database/migrations/postgres/103_scene_search_recall.up.sql
 internal/database/migrations/postgres/105_refresh_collage_current_duration.up.sql
@@ -139,3 +140,5 @@ internal/database/migrations/postgres/141_content_source_appeal.up.sql
 internal/database/migrations/postgres/142_performer_filter_indexes.up.sql
 internal/database/migrations/postgres/143_sync_watermarks.up.sql
 internal/database/migrations/postgres/144_lint_detector_indexes.up.sql
+internal/database/migrations/postgres/145_eval_runs.up.sql
+internal/database/migrations/postgres/146_access_tier_state.up.sql

@@ -117,6 +117,15 @@ func (ns NullNotificationType) Value() (driver.Value, error) {
 	return string(ns.NotificationType), nil
 }
 
+type AccessTierState struct {
+	Singleton  bool               `db:"singleton" json:"singleton"`
+	Tier       int16              `db:"tier" json:"tier"`
+	Mau        int64              `db:"mau" json:"mau"`
+	Streak     int16              `db:"streak" json:"streak"`
+	ObservedOn pgtype.Date        `db:"observed_on" json:"observed_on"`
+	ComputedAt pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
+}
+
 type AuthoredQuest struct {
 	ID           uuid.UUID     `db:"id" json:"id"`
 	EntityType   string        `db:"entity_type" json:"entity_type"`
@@ -346,6 +355,24 @@ type EntityEffectiveTier struct {
 	EntityType string    `db:"entity_type" json:"entity_type"`
 	EntityID   uuid.UUID `db:"entity_id" json:"entity_id"`
 	Tier       int16     `db:"tier" json:"tier"`
+}
+
+// One row per evaluation run: suite, git sha, seed, cutoff and the metrics that came out. A snapshot, never a cached ranking.
+type EvalRun struct {
+	ID uuid.UUID `db:"id" json:"id"`
+	// Which evaluation suite produced the row: pairwise, engagement (W0), later suites.
+	Suite string `db:"suite" json:"suite"`
+	// git rev-parse HEAD at record time; the recorder refuses a dirty tree.
+	GitSha string `db:"git_sha" json:"git_sha"`
+	// Rankers, k, pool size and flags needed to reproduce the run.
+	Config json.RawMessage `db:"config" json:"config"`
+	// RNG seed, so two rows with one seed are the same draw.
+	Seed int64 `db:"seed" json:"seed"`
+	// Time cutoff for every label and feature; NULL for clock-free fixture suites.
+	Cutoff pgtype.Timestamptz `db:"cutoff" json:"cutoff"`
+	// Macro metrics and per-suite detail (n, coverage, intervals).
+	Metrics   json.RawMessage    `db:"metrics" json:"metrics"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
 }
 
 type ExpectedTotal struct {

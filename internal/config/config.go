@@ -85,6 +85,15 @@ type config struct {
 	EmailCooldown     int      `mapstructure:"email_cooldown"`
 	DefaultUserRoles  []string `mapstructure:"default_user_roles"`
 
+	// Access tiers. PublicAccess is the anonymous-READ grant; the four threshold
+	// values move the gate and Dwell stops a site on a threshold from flapping.
+	PublicAccess       bool `mapstructure:"public_access"`
+	AccessTier1At      int  `mapstructure:"access_tier_1_at"`
+	AccessTier2At      int  `mapstructure:"access_tier_2_at"`
+	AccessTier1ExitAt  int  `mapstructure:"access_tier_1_exit_at"`
+	AccessTier2ExitAt  int  `mapstructure:"access_tier_2_exit_at"`
+	AccessTierDwellDay int  `mapstructure:"access_tier_dwell_days"`
+
 	// URL link for contributor guidelines for submitting edits
 	GuidelinesURL string `mapstructure:"guidelines_url"`
 	// Number of approved edits before user automatically gets VOTE role
@@ -371,6 +380,12 @@ var C = &config{
 	ActivationExpiry:         2 * 60 * 60,
 	EmailCooldown:            5 * 60,
 	EmailPort:                25,
+	PublicAccess:             false,
+	AccessTier1At:            50,
+	AccessTier2At:            200,
+	AccessTier1ExitAt:        40,
+	AccessTier2ExitAt:        180,
+	AccessTierDwellDay:       7,
 	ImageBackend:             string(FileBackend),
 	PHashDistance:            0,
 	VoteApplicationThreshold: 3,
@@ -483,6 +498,14 @@ func GetIsProduction() bool {
 func GetRequireInvite() bool {
 	return C.RequireInvite
 }
+
+// Access-tier getters. These are the only readers of the threshold keys.
+func GetPublicAccess() bool       { return C.PublicAccess }
+func GetAccessTier1At() int       { return C.AccessTier1At }
+func GetAccessTier2At() int       { return C.AccessTier2At }
+func GetAccessTier1ExitAt() int   { return C.AccessTier1ExitAt }
+func GetAccessTier2ExitAt() int   { return C.AccessTier2ExitAt }
+func GetAccessTierDwellDays() int { return C.AccessTierDwellDay }
 
 // GetRequireActivation returns true if new users must validate their email address
 // via activation to create an account.

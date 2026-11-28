@@ -166,6 +166,15 @@ func (c Cron) refreshSceneFreshness() {
 	}
 }
 
+func (c Cron) refreshAccessTier() {
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.refreshAccessTier")
+	defer span.End()
+	if err := c.fac.Access().Refresh(ctx); err != nil {
+		tracing.RecordError(span, err)
+		logger.Errorf("Error refreshing access tier: %s", err)
+	}
+}
+
 func (c Cron) refreshPopularityAllTime() {
 	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.refreshPopularityAllTime")
 	defer span.End()
@@ -396,6 +405,11 @@ func Init(fac service.Factory) {
 	}
 
 	_, err = c.AddFunc("@daily", cronJobs.refreshPopularityAllTime)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	_, err = c.AddFunc("@daily", cronJobs.refreshAccessTier)
 	if err != nil {
 		panic(err.Error())
 	}

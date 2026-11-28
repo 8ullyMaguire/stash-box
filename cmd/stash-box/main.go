@@ -43,6 +43,9 @@ func main() {
 
 	db := database.Initialize(config.GetDatabasePath())
 	fac := service.NewFactory(db, emailMgr)
+	if err := fac.Access().Load(context.Background()); err != nil {
+		logger.Fatalf("load access tier state: %v", err)
+	}
 	fac.User().CreateSystemUsers(context.Background())
 	initLintRegistry(fac)
 	bootstrapAdminFromEnv(context.Background(), fac)

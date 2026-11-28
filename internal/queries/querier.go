@@ -24,6 +24,10 @@ type Querier interface {
 	// The FIRST acceptance stands: COALESCE makes a second call a no-op rather than a rewrite, and the
 	// upsert covers a member who has no user_trust row yet (every column in that table has a default).
 	AcceptContentTerms(ctx context.Context, userID uuid.UUID) error
+	// Distinct accounts with at least one WRITE in the trailing 30 days. A read, an API
+	// poll (users.last_api_call), a guest row and a bot do not count. The three tables are
+	// the ones that already record human contribution; no counter is kept at a mutation site.
+	AccessMAU(ctx context.Context, since time.Time) (int64, error)
 	AddAuthoredQuestItem(ctx context.Context, arg AddAuthoredQuestItemParams) (AuthoredQuestItem, error)
 	// Proposes a candidate.
 	//
@@ -1623,6 +1627,7 @@ type Querier interface {
 	// succeeded after two failures must not carry the text of a failure it recovered from,
 	// because every reader of last_error is asking "what is wrong with this row NOW".
 	FinishIngestJob(ctx context.Context, arg FinishIngestJobParams) (IngestQueue, error)
+	GetAccessTierState(ctx context.Context) (GetAccessTierStateRow, error)
 	// Get all fingerprints for multiple scenes with aggregated vote data
 	// When onlySubmitted is true, pass the actual user ID, when false pass NULL
 	GetAllFingerprints(ctx context.Context, arg GetAllFingerprintsParams) ([]GetAllFingerprintsRow, error)
@@ -3073,6 +3078,7 @@ type Querier interface {
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) error
 	UpdateUserInviteTokenCount(ctx context.Context, arg UpdateUserInviteTokenCountParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	UpsertAccessTierState(ctx context.Context, arg UpsertAccessTierStateParams) error
 	// Creates the row on first use, which is what makes a performer created AFTER
 	// the migration work without a separate backfill: the seeding INSERT covers
 	// performers that predate it, and this covers everyone after.
