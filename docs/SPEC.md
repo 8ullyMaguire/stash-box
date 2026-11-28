@@ -2222,6 +2222,13 @@ image-free catalogue look deliberate: monogram tiles, a performer-first landing 
 grid geometry, while keeping every image-enabled path intact. The StashDB storage estimate and
 the "import only attached performer images" recommendation are in the same spec.
 
+## Full two-source import (adopted 2026-11-28)
+
+`docs/SPEC-full-two-source-import.md` and `docs/plan/full-two-source-import.md` supersede that
+import recommendation: the owner now wants the whole StashDB and FansDB corpora, with all attached
+images. They add source-qualified identity, API-key auth, per-source scheduling and a bounded pilot
+before the full campaign. The no-image-first *frontend* remains.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
