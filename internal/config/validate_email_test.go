@@ -32,18 +32,18 @@ func TestMissingEmailSettingsRefusesActivationWithoutTransport(t *testing.T) {
 	}
 }
 
-func TestAccessTierDefaults(t *testing.T) {
-	old := *C
-	defer func() { *C = old }()
-
+func TestAccessDefaults(t *testing.T) {
 	if GetPublicAccess() {
 		t.Fatal("public_access must default false so an upgrade cannot silently open an instance")
 	}
-	if GetAccessTier1At() != 50 || GetAccessTier2At() != 200 ||
-		GetAccessTier1ExitAt() != 40 || GetAccessTier2ExitAt() != 180 ||
-		GetAccessTierDwellDays() != 7 {
-		t.Fatalf("tier defaults changed: %d/%d %d/%d dwell=%d",
-			GetAccessTier1At(), GetAccessTier2At(), GetAccessTier1ExitAt(),
-			GetAccessTier2ExitAt(), GetAccessTierDwellDays())
+	a := GetAccessConfig()
+	if !a.Enabled || a.ForcedTier != -1 || a.ActivitySignal != "writes" ||
+		a.WindowDays != 30 || a.DwellDays != 7 {
+		t.Fatalf("access defaults changed: %+v", a)
+	}
+	rows := GetAccessTiers()
+	if len(rows) != 3 || rows[0].Name != "open" || rows[1].UpAt != 50 ||
+		rows[1].DownAt != 40 || rows[2].UpAt != 200 || rows[2].DownAt != 180 {
+		t.Fatalf("tier defaults changed: %+v", rows)
 	}
 }

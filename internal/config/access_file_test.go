@@ -1,0 +1,67 @@
+package config
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+)
+
+func TestAccessPolicyIsFileBacked(t *testing.T) {
+	old := *C
+	oldTiers := append([]AccessTierConfig(nil), C.AccessTiers...)
+	defer func() { *C = old; C.AccessTiers = oldTiers; viper.Reset() }()
+	viper.Reset()
+	viper.SetConfigType("yaml")
+	doc := `
+age_gate: none
+access:
+  window_days: 9
+  activity_signal: signups
+  forced_tier: 1
+access_tiers:
+  - name: only
+    up_at: 0
+    down_at: 0
+    anonymous_read: true
+    registration: open
+    guest_writes: false
+    vote_min_level: 0
+    edit_min_level: 0
+    upload_min_level: 0
+    api_key_min_level: 0
+    moderation: owner
+    guest_upload_quarantine: false
+`
+	if err := viper.ReadConfig(bytes.NewBufferString(doc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	if GetAgeGate() != "none" || GetAccessConfig().WindowDays != 9 ||
+		GetAccessConfig().ForcedTier != 1 || len(GetAccessTiers()) != 1 ||
+		GetAccessTiers()[0].Name != "only" {
+		t.Fatalf("file values did not reach runtime: %+v %+v %q",
+			GetAccessConfig(), GetAccessTiers(), GetAgeGate())
+	}
+}
+
+func TestAccessTypoIsRefusedAtLoad(t *testing.T) {
+	old := *C
+	oldTiers := append([]AccessTierConfig(nil), C.AccessTiers...)
+	defer func() { *C = old; C.AccessTiers = oldTiers; viper.Reset() }()
+	viper.Reset()
+	viper.SetConfigType("yaml")
+	if err := viper.ReadConfig(bytes.NewBufferString("access:\n  windowdays: 9\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	err := ValidateAccess()
+	if err == nil || !strings.Contains(err.Error(), "access.windowdays") {
+		t.Fatalf("typo was not refused with its own key: %v", err)
+	}
+}

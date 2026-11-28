@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -10,6 +12,31 @@ import (
 	"github.com/stashapp/stash-box/internal/service/trust"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
+
+type AccessConfig struct {
+	Enabled        bool   `mapstructure:"enabled"`
+	ForcedTier     int    `mapstructure:"forced_tier"`
+	ActivitySignal string `mapstructure:"activity_signal"`
+	WindowDays     int    `mapstructure:"window_days"`
+	DwellDays      int    `mapstructure:"dwell_days"`
+}
+
+// AccessTierConfig is one row of the ladder. The JSON tags make this the exact
+// shape /dna.json publishes; there is no second policy struct in the access package.
+type AccessTierConfig struct {
+	Name                  string `json:"name" mapstructure:"name"`
+	UpAt                  int    `json:"up_at" mapstructure:"up_at"`
+	DownAt                int    `json:"down_at" mapstructure:"down_at"`
+	AnonymousRead         bool   `json:"anonymous_read" mapstructure:"anonymous_read"`
+	Registration          string `json:"registration" mapstructure:"registration"`
+	GuestWrites           bool   `json:"guest_writes" mapstructure:"guest_writes"`
+	VoteMinLevel          int    `json:"vote_min_level" mapstructure:"vote_min_level"`
+	EditMinLevel          int    `json:"edit_min_level" mapstructure:"edit_min_level"`
+	UploadMinLevel        int    `json:"upload_min_level" mapstructure:"upload_min_level"`
+	APIKeyMinLevel        int    `json:"api_key_min_level" mapstructure:"api_key_min_level"`
+	Moderation            string `json:"moderation" mapstructure:"moderation"`
+	GuestUploadQuarantine bool   `json:"guest_upload_quarantine" mapstructure:"guest_upload_quarantine"`
+}
 
 type S3Config struct {
 	Endpoint      string            `mapstructure:"endpoint"`
@@ -85,14 +112,12 @@ type config struct {
 	EmailCooldown     int      `mapstructure:"email_cooldown"`
 	DefaultUserRoles  []string `mapstructure:"default_user_roles"`
 
-	// Access tiers. PublicAccess is the anonymous-READ grant; the four threshold
-	// values move the gate and Dwell stops a site on a threshold from flapping.
-	PublicAccess       bool `mapstructure:"public_access"`
-	AccessTier1At      int  `mapstructure:"access_tier_1_at"`
-	AccessTier2At      int  `mapstructure:"access_tier_2_at"`
-	AccessTier1ExitAt  int  `mapstructure:"access_tier_1_exit_at"`
-	AccessTier2ExitAt  int  `mapstructure:"access_tier_2_exit_at"`
-	AccessTierDwellDay int  `mapstructure:"access_tier_dwell_days"`
+	// Access policy. PublicAccess is the anonymous-READ grant; AgeGate chooses the
+	// browser mechanism. The tier list and boundaries live in Access/AccessTiers.
+	PublicAccess bool               `mapstructure:"public_access"`
+	AgeGate      string             `mapstructure:"age_gate"`
+	Access       AccessConfig       `mapstructure:"access"`
+	AccessTiers  []AccessTierConfig `mapstructure:"access_tiers"`
 
 	// URL link for contributor guidelines for submitting edits
 	GuidelinesURL string `mapstructure:"guidelines_url"`
@@ -374,18 +399,34 @@ const (
 )
 
 var defaultUserRoles = []string{"READ", "VOTE", "EDIT"}
+
+func defaultAccessTiers() []AccessTierConfig {
+	return []AccessTierConfig{
+		{Name: "open", UpAt: 0, DownAt: 0, AnonymousRead: true, Registration: "open",
+			GuestWrites: true, VoteMinLevel: 0, EditMinLevel: 0, UploadMinLevel: 0,
+			APIKeyMinLevel: 0, Moderation: "owner+trusted", GuestUploadQuarantine: true},
+		{Name: "accounted", UpAt: 50, DownAt: 40, AnonymousRead: true, Registration: "account",
+			GuestWrites: false, VoteMinLevel: 1, EditMinLevel: 1, UploadMinLevel: 1,
+			APIKeyMinLevel: 2, Moderation: "owner+trusted", GuestUploadQuarantine: true},
+		{Name: "trusted", UpAt: 200, DownAt: 180, AnonymousRead: true, Registration: "invite",
+			GuestWrites: false, VoteMinLevel: 2, EditMinLevel: 2, UploadMinLevel: 2,
+			APIKeyMinLevel: 3, Moderation: "jury", GuestUploadQuarantine: false},
+	}
+}
+
 var C = &config{
-	RequireInvite:            true,
-	RequireActivation:        false,
-	ActivationExpiry:         2 * 60 * 60,
-	EmailCooldown:            5 * 60,
-	EmailPort:                25,
-	PublicAccess:             false,
-	AccessTier1At:            50,
-	AccessTier2At:            200,
-	AccessTier1ExitAt:        40,
-	AccessTier2ExitAt:        180,
-	AccessTierDwellDay:       7,
+	RequireInvite:     true,
+	RequireActivation: false,
+	ActivationExpiry:  2 * 60 * 60,
+	EmailCooldown:     5 * 60,
+	EmailPort:         25,
+	PublicAccess:      false,
+	AgeGate:           "interstitial",
+	Access: AccessConfig{
+		Enabled: true, ForcedTier: -1, ActivitySignal: "writes",
+		WindowDays: 30, DwellDays: 7,
+	},
+	AccessTiers:              defaultAccessTiers(),
 	ImageBackend:             string(FileBackend),
 	PHashDistance:            0,
 	VoteApplicationThreshold: 3,
@@ -499,13 +540,11 @@ func GetRequireInvite() bool {
 	return C.RequireInvite
 }
 
-// Access-tier getters. These are the only readers of the threshold keys.
-func GetPublicAccess() bool       { return C.PublicAccess }
-func GetAccessTier1At() int       { return C.AccessTier1At }
-func GetAccessTier2At() int       { return C.AccessTier2At }
-func GetAccessTier1ExitAt() int   { return C.AccessTier1ExitAt }
-func GetAccessTier2ExitAt() int   { return C.AccessTier2ExitAt }
-func GetAccessTierDwellDays() int { return C.AccessTierDwellDay }
+// Access-tier getters. There is one authority for each value.
+func GetPublicAccess() bool              { return C.PublicAccess }
+func GetAgeGate() string                 { return C.AgeGate }
+func GetAccessConfig() AccessConfig      { return C.Access }
+func GetAccessTiers() []AccessTierConfig { return C.AccessTiers }
 
 // GetRequireActivation returns true if new users must validate their email address
 // via activation to create an account.
@@ -741,8 +780,11 @@ func InitializeDefaults() error {
 	return viper.WriteConfig()
 }
 
-// Unmarshal config
+// Initialize unmarshals the file into C. AccessTiers is cleared first so a
+// configured list REPLACES the compiled defaults rather than overwriting the
+// first N rows of the default slice in place.
 func Initialize() error {
+	C.AccessTiers = nil
 	return viper.Unmarshal(&C)
 }
 
@@ -1114,4 +1156,80 @@ func GetSimilarVectorStore() string {
 // a number. See similar.ErrDimension.
 func GetSimilarVectorDimensions() int {
 	return C.SimilarVectorDimensions
+}
+
+// ValidateAccess refuses a policy that cannot be interpreted. Every refusal names
+// the key, because a silent fallback to a compiled default is how a typo becomes
+// a posture nobody chose.
+func ValidateAccess() error {
+	allowed := map[string]bool{
+		"access.enabled": true, "access.forced_tier": true, "access.activity_signal": true,
+		"access.window_days": true, "access.dwell_days": true,
+	}
+	for _, key := range viper.AllKeys() {
+		key = strings.ToLower(key)
+		if strings.HasPrefix(key, "access.") && !allowed[key] {
+			return fmt.Errorf("unknown config key %q; access has no such setting", key)
+		}
+	}
+	if len(C.AccessTiers) == 0 || len(C.AccessTiers) > 16 {
+		return fmt.Errorf("access_tiers must have 1..16 rows, got %d", len(C.AccessTiers))
+	}
+	seen := map[string]bool{}
+	prev := 0
+	for i, tier := range C.AccessTiers {
+		if tier.Name == "" || seen[tier.Name] {
+			return fmt.Errorf("access_tiers[%d].name must be non-empty and unique: %q", i, tier.Name)
+		}
+		seen[tier.Name] = true
+		if i == 0 && tier.UpAt != 0 {
+			return fmt.Errorf("access_tiers[0].up_at must be 0, got %d", tier.UpAt)
+		}
+		if i > 0 && tier.UpAt <= prev {
+			return fmt.Errorf("access_tiers[%d].up_at must exceed the previous up_at (%d), got %d", i, prev, tier.UpAt)
+		}
+		if i > 0 && tier.DownAt >= tier.UpAt {
+			return fmt.Errorf("access_tiers[%d].down_at must be below up_at (%d), got %d", i, tier.UpAt, tier.DownAt)
+		}
+		prev = tier.UpAt
+		switch tier.Registration {
+		case "open", "account", "invite":
+		default:
+			return fmt.Errorf("access_tiers[%d].registration = %q; want open|account|invite", i, tier.Registration)
+		}
+		switch tier.Moderation {
+		case "owner", "owner+trusted", "jury":
+		default:
+			return fmt.Errorf("access_tiers[%d].moderation = %q; want owner|owner+trusted|jury", i, tier.Moderation)
+		}
+		for key, level := range map[string]int{
+			"vote_min_level": tier.VoteMinLevel, "edit_min_level": tier.EditMinLevel,
+			"upload_min_level": tier.UploadMinLevel, "api_key_min_level": tier.APIKeyMinLevel,
+		} {
+			if level < 0 || level > 4 {
+				return fmt.Errorf("access_tiers[%d].%s = %d; want 0..4", i, key, level)
+			}
+		}
+	}
+	a := C.Access
+	if a.WindowDays <= 0 {
+		return fmt.Errorf("access.window_days must be > 0, got %d", a.WindowDays)
+	}
+	if a.DwellDays <= 0 {
+		return fmt.Errorf("access.dwell_days must be > 0, got %d", a.DwellDays)
+	}
+	if a.ForcedTier < -1 || a.ForcedTier >= len(C.AccessTiers) {
+		return fmt.Errorf("access.forced_tier = %d; want -1 or 0..%d", a.ForcedTier, len(C.AccessTiers)-1)
+	}
+	switch a.ActivitySignal {
+	case "writes", "api_activity", "signups":
+	default:
+		return fmt.Errorf("access.activity_signal = %q; want writes|api_activity|signups", a.ActivitySignal)
+	}
+	switch C.AgeGate {
+	case "interstitial", "sign_in", "none":
+	default:
+		return fmt.Errorf("age_gate = %q; want interstitial|sign_in|none", C.AgeGate)
+	}
+	return nil
 }

@@ -89,6 +89,11 @@ Please ensure this database is created and available, or change the connection s
 		fmt.Printf("Autocert is enabled, but the following required settings are missing: %s\n", strings.Join(missingAutocert, ", "))
 		os.Exit(1)
 	}
+
+	if err := config.ValidateAccess(); err != nil {
+		fmt.Printf("Invalid access policy: %s\n", err)
+		os.Exit(1)
+	}
 }
 
 func parseConfigFilePath(configFilePath string) (string, string) {
