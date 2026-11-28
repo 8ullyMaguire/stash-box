@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stashapp/stash-box/internal/config"
+	"github.com/stashapp/stash-box/internal/gates"
 )
 
 // Enforcement separates what DNA publishes from what the binary refuses.
@@ -23,25 +24,36 @@ type Enforcement struct {
 	GuestUploadQuarantine bool `json:"guest_upload_quarantine"`
 }
 
-var enforcement = Enforcement{
-	AnonymousRead: true, Registration: true,
-	// PUBLISHED, not yet ENFORCED. A chooser must be able to tell the difference.
-	GuestWrites: false, VoteMinLevel: false, EditMinLevel: false,
-	UploadMinLevel: false, APIKeyMinLevel: false, Moderation: false,
-	GuestUploadQuarantine: false,
+// Enforcement is a VIEW of gates.Snapshot(). There is no second hand-written
+// list of what this build refuses; editing the registry changes DNA.
+func CurrentEnforcement() Enforcement {
+	snap := gates.Snapshot()
+	return Enforcement{
+		AnonymousRead:         snap["anonymous_read"].Enforced,
+		Registration:          snap["registration"].Enforced,
+		GuestWrites:           snap["guest_writes"].Enforced,
+		VoteMinLevel:          snap["vote_min_level"].Enforced,
+		EditMinLevel:          snap["edit_min_level"].Enforced,
+		UploadMinLevel:        snap["upload_min_level"].Enforced,
+		APIKeyMinLevel:        snap["api_key_min_level"].Enforced,
+		Moderation:            snap["moderation"].Enforced,
+		GuestUploadQuarantine: snap["guest_upload_quarantine"].Enforced,
+	}
 }
 
 // Fingerprint is served by GET /dna.json. GeneratedAt is OUTSIDE the document: a
 // timestamp inside the digest would make an unchanged instance look different every run.
 type Fingerprint struct {
-	Version     int         `json:"version"`
-	Instance    string      `json:"instance"`
-	Digest      string      `json:"digest"`
-	Document    string      `json:"document"`
-	GeneratedAt time.Time   `json:"generated_at"`
-	State       StateView   `json:"state"`
-	Tiers       []Policy    `json:"tiers"`
-	Enforcement Enforcement `json:"enforcement"`
+	Version          int         `json:"version"`
+	Instance         string      `json:"instance"`
+	InstanceID       string      `json:"instance_id"`
+	IdentityDeclared bool        `json:"identity_declared"`
+	Digest           string      `json:"digest"`
+	Document         string      `json:"document"`
+	GeneratedAt      time.Time   `json:"generated_at"`
+	State            StateView   `json:"state"`
+	Tiers            []Policy    `json:"tiers"`
+	Enforcement      Enforcement `json:"enforcement"`
 }
 
 type StateView struct {
@@ -59,6 +71,8 @@ type StateView struct {
 type document struct {
 	Version           int         `json:"version"`
 	Instance          string      `json:"instance"`
+	InstanceID        string      `json:"instance_id"`
+	IdentityDeclared  bool        `json:"identity_declared"`
 	WindowDays        int         `json:"window_days"`
 	Signal            string      `json:"activity_signal"`
 	Source            string      `json:"tier_source"`
@@ -79,14 +93,17 @@ func (s *Service) Fingerprint() Fingerprint {
 	state := CurrentState()
 	rules := CurrentRules()
 	definition := MAUDefinition(rules.Signal, rules.WindowDays)
+	enforcementValue := CurrentEnforcement()
+	instanceID := config.GetInstanceID()
 	doc := document{
 		Version: Version, Instance: config.GetHostURL(),
+		InstanceID: instanceID, IdentityDeclared: instanceID != "",
 		WindowDays: rules.WindowDays, Signal: rules.Signal, Source: rules.Source,
 		MAU: state.MAU, MAUDefinition: definition,
 		ActiveTier: TierName(state.Tier), Boundaries: rules.Boundaries,
 		EmailVerification: config.GetRequireActivation(),
 		AgeGate:           rules.AgeGate, Consent: "required_for_write",
-		Enforcement: enforcement, Tiers: Policies(),
+		Enforcement: enforcementValue, Tiers: Policies(),
 	}
 	canonical, err := json.Marshal(doc)
 	if err != nil {
@@ -96,6 +113,7 @@ func (s *Service) Fingerprint() Fingerprint {
 
 	return Fingerprint{
 		Version: Version, Instance: doc.Instance,
+		InstanceID: instanceID, IdentityDeclared: instanceID != "",
 		Digest: hex.EncodeToString(sum[:]), Document: string(canonical),
 		GeneratedAt: time.Now().UTC(),
 		State: StateView{
@@ -104,6 +122,6 @@ func (s *Service) Fingerprint() Fingerprint {
 			ActiveTier: TierName(state.Tier), Boundaries: rules.Boundaries,
 			MAUDefinition: definition,
 		},
-		Tiers: Policies(), Enforcement: enforcement,
+		Tiers: Policies(), Enforcement: enforcementValue,
 	}
 }

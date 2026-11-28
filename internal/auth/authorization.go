@@ -7,6 +7,7 @@ import (
 	"github.com/gofrs/uuid"
 
 	"github.com/stashapp/stash-box/internal/config"
+	"github.com/stashapp/stash-box/internal/gates"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -20,6 +21,8 @@ const (
 const APIKeyHeader = "ApiKey"
 
 var ErrUnauthorized = errors.New("not authorized")
+
+func init() { gates.MarkEnforced("anonymous_read", "auth.IsRole") }
 
 func GetCurrentUser(ctx context.Context) *AuthUser {
 	userCtxVal := ctx.Value(ContextUser)
@@ -48,7 +51,8 @@ func IsRole(ctx context.Context, requiredRole models.RoleEnum) bool {
 	// it receives exactly READ. A background context has no ContextRoles value and
 	// therefore never gets a grant: internal callers must not inherit a user's rights.
 	if requestContext && GetCurrentUser(ctx) == nil &&
-		config.GetPublicAccess() && requiredRole == models.RoleEnumRead {
+		config.GetPublicAccess() && gates.IsEnforced("anonymous_read") &&
+		requiredRole == models.RoleEnumRead {
 		return true
 	}
 

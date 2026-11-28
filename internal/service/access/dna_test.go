@@ -33,6 +33,27 @@ func TestDNAIsCanonicalOverUnchangedState(t *testing.T) {
 	}
 }
 
+func TestDNAIdentityIsStableWhilePostureChanges(t *testing.T) {
+	old := *config.C
+	defer func() { *config.C = old }()
+	config.C.InstanceID = "chooser-id"
+
+	snapshot.Store(&State{Tier: 1, MAU: 10, WindowDays: 30})
+	first := (&Service{}).Fingerprint()
+	snapshot.Store(&State{Tier: 1, MAU: 99, WindowDays: 30})
+	second := (&Service{}).Fingerprint()
+
+	if first.InstanceID != "chooser-id" || second.InstanceID != "chooser-id" {
+		t.Fatalf("instance_id not published: %q / %q", first.InstanceID, second.InstanceID)
+	}
+	if first.Digest == second.Digest {
+		t.Fatal("changing MAU did not change the posture digest")
+	}
+	if !contains(first.Document, "chooser-id") {
+		t.Fatalf("instance_id missing from the canonical document: %q", first.Document)
+	}
+}
+
 func TestDNAChangesWhenPolicyChanges(t *testing.T) {
 	old := *config.C
 	defer func() { *config.C = old }()

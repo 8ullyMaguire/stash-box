@@ -152,7 +152,7 @@ the 22 case-variant aliases, and **leave live data untouched**.
 | # | Decision |
 |---|---|
 | D4 | The `enforcement` block is DERIVED from a gate registry. A gate is marked enforced by the package that actually refuses a request; DNA reports only that registry, so a deleted gate cannot keep advertising itself. |
-| D5 | Add `instance_id` to config and DNA. It is an identity, not a posture: it stays constant while MAU and the digest change. Default to the configured host URL so an existing instance has a stable value without a new required key. |
+| D5 | Reuse the EXISTING federation `instance_id` config key in DNA. Do not add a second identity key and do not default it to the hostname: the federation decision says an undeclared identity must be reported as undeclared. DNA publishes `instance_id` plus `identity_declared`. |
 | D6 | Expose the full policy and enforcement through `StashBoxConfig` GraphQL so the client adapts to config instead of hardcoding the ladder. |
 | D7 | Add `stash-box access explain` with `--mau N` dry-run: print signal, window, boundaries, current tier and which gates are enforced. It is an operator instrument, not a new gate. |
 | D8 | A pinned tier carries `forced_tier_reason` and `forced_tier_until` (RFC3339). Validation refuses a pin without a reason and an expired pin is ignored. DNA publishes the reason and expiry. |

@@ -48,6 +48,20 @@ access_tiers:
 	}
 }
 
+func TestInstanceIDIsFileBacked(t *testing.T) {
+	old := *C
+	defer func() { *C = old }()
+	C.InstanceID = ""
+	C.HostURL = "https://stable.example"
+	if got := GetInstanceID(); got != "" {
+		t.Fatalf("unset instance_id = %q, want empty (federation refuses to guess an identity)", got)
+	}
+	C.InstanceID = "chooser-id"
+	if got := GetInstanceID(); got != "chooser-id" {
+		t.Fatalf("configured instance_id = %q, want chooser-id", got)
+	}
+}
+
 func TestAccessTypoIsRefusedAtLoad(t *testing.T) {
 	old := *C
 	oldTiers := append([]AccessTierConfig(nil), C.AccessTiers...)

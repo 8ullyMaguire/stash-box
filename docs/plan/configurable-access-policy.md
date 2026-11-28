@@ -768,15 +768,15 @@ Verify: `go test ./internal/service/access/ ./internal/auth/ ./internal/service/
 
 ### Step F2 — stable instance identity (D5)
 
-`internal/config/config.go`: add `InstanceID string \`mapstructure:"instance_id"\`` and
-`func GetInstanceID() string { if C.InstanceID != "" { return C.InstanceID }; return C.HostURL }`.
-Do NOT add a separate env binding; the field is bound through viper's existing struct unmarshal.
+The `instance_id` key ALREADY EXISTS in `internal/config/config.go` (federation wire identity) with
+an explicit no-guess decision and `GetInstanceID()`. Do not add a duplicate field or a hostname
+default. DNA reuses the getter:
 
-`internal/service/access/dna.go`: add `InstanceID string \`json:"instance_id"\`` to both `document`
-and `Fingerprint`; fill from `config.GetInstanceID()`. Keep `GeneratedAt` outside the digest.
+- `document` and `Fingerprint` gain `instance_id` (from `config.GetInstanceID()`) and
+  `identity_declared` (non-empty id). Both are inside the canonical document.
+- Test `TestDNAIdentityIsStableWhilePostureChanges`: with `instance_id: chooser-id`, two fingerprints
+  with different MAU share the id and differ in digest; a config test asserts an unset id stays empty.
 
-Test in `dna_test.go`: change state MAU and assert digest differs while `InstanceID` remains equal;
-load a config with `instance_id: chooser-id` and assert it reaches DNA.
 Verify: `go test ./internal/config/ ./internal/service/access/ -count=1`.
 
 ### Step F3 — full policy through GraphQL (D6)

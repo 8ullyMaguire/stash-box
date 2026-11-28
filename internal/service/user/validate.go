@@ -11,12 +11,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
+	"github.com/stashapp/stash-box/internal/gates"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/access"
 	"github.com/stashapp/stash-box/internal/service/invite"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
+
+func init() { gates.MarkEnforced("registration", "validateInviteKey") }
 
 func validateCreate(input models.UserCreateInput) error {
 	// username must be set
@@ -242,7 +245,8 @@ func validateInviteKey(ctx context.Context, tx *queries.Queries, inviteKey *uuid
 		// An invite is mandatory when the operator asked for one OR when the
 		// instance has reached the trusted tier. The second half is the tier gate;
 		// it does not make the key's own validity conditional on either flag.
-		if config.GetRequireInvite() || access.RegistrationClosed() {
+		if gates.IsEnforced("registration") &&
+			(config.GetRequireInvite() || access.RegistrationClosed()) {
 			return nil, errors.New("invite key required")
 		}
 		return nil, nil
