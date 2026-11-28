@@ -46,6 +46,7 @@ import (
 type Client struct {
 	endpoint string
 	cookies  []*http.Cookie
+	apiKey   string
 	http     *http.Client
 
 	// Requests counts queries issued, so a long run can report progress without
@@ -99,6 +100,33 @@ func (c *Client) Authenticate(ctx context.Context, loginURL, user, pass string) 
 	return nil
 }
 
+// AuthenticateAPIKey authenticates with a stash-box API key and verifies it with an identity query.
+//
+// A bare 200 on the GraphQL endpoint is not proof: stash-box answers rejected queries with HTTP 200 and an
+// `errors` array, and an API key that is present but invalid would therefore look like success if only the status
+// were checked. `me { name }` is the smallest query that proves the key authorizes reads, and the returned name is
+// printed by the CLI so an operator can see WHICH account a run is using without ever seeing the key.
+func (c *Client) AuthenticateAPIKey(ctx context.Context, key string) (string, error) {
+	if key == "" {
+		return "", fmt.Errorf("api key is empty")
+	}
+	c.apiKey = key
+	var out struct {
+		Me struct {
+			Name string `json:"name"`
+		} `json:"me"`
+	}
+	if err := c.Query(ctx, `query { me { name } }`, nil, &out); err != nil {
+		c.apiKey = ""
+		return "", fmt.Errorf("api key identity check: %w", err)
+	}
+	if out.Me.Name == "" {
+		c.apiKey = ""
+		return "", fmt.Errorf("api key identity check returned no user name")
+	}
+	return out.Me.Name, nil
+}
+
 // Query runs one GraphQL query and decodes the result into out.
 //
 // GraphQL errors are returned as errors, never swallowed: a stash-box API
@@ -120,6 +148,9 @@ func (c *Client) Query(ctx context.Context, query string, vars map[string]any, o
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.apiKey != "" {
+		req.Header.Set("ApiKey", c.apiKey)
+	}
 	for _, ck := range c.cookies {
 		req.AddCookie(ck)
 	}

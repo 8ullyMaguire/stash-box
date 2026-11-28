@@ -27,6 +27,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
 	"sort"
@@ -85,8 +86,9 @@ func run() error {
 	// Credentials come from the environment, never a flag. See the package doc.
 	user := os.Getenv("SDBSRC_USER")
 	pass := os.Getenv("SDBSRC_PASS")
-	if user == "" || pass == "" {
-		return errors.New("SDBSRC_USER and SDBSRC_PASS must be set in the environment")
+	apiKey := os.Getenv("SDBSRC_API_KEY")
+	if apiKey == "" && (user == "" || pass == "") {
+		return errors.New("SDBSRC_API_KEY, or SDBSRC_USER and SDBSRC_PASS, must be set in the environment")
 	}
 
 	// Ctrl-C stops between records rather than mid-write, so an interrupted run
@@ -130,9 +132,18 @@ func run() error {
 	imp.Delay = *delay
 
 	client := sdbimport.NewClient(sourceEndpoint())
-	fmt.Println("authenticating to source...")
-	if err := client.Authenticate(ctx, sourceLoginURL(), user, pass); err != nil {
-		return fmt.Errorf("source authentication: %w", err)
+	if apiKey != "" {
+		fmt.Println("authenticating to source with API key...")
+		name, err := client.AuthenticateAPIKey(ctx, apiKey)
+		if err != nil {
+			return fmt.Errorf("source authentication: %w", err)
+		}
+		fmt.Printf("authenticated to %s as %s\n", sourceHost(), name)
+	} else {
+		fmt.Println("authenticating to source...")
+		if err := client.Authenticate(ctx, sourceLoginURL(), user, pass); err != nil {
+			return fmt.Errorf("source authentication: %w", err)
+		}
 	}
 	imp.Client = client
 
@@ -357,6 +368,15 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// sourceHost is the source namespace used for watermarks, identities and reports.
+func sourceHost() string {
+	u, err := url.Parse(sourceEndpoint())
+	if err != nil || u.Host == "" {
+		return sourceEndpoint()
+	}
+	return u.Host
 }
 
 func sourceEndpoint() string {
