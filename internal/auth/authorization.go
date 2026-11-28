@@ -36,6 +36,15 @@ func GetCurrentUser(ctx context.Context) *AuthUser {
 	return nil
 }
 
+// CurrentUserID is for read queries that accept an anonymous caller. Write
+// paths should keep using GetCurrentUser and reject a missing user explicitly.
+func CurrentUserID(ctx context.Context) uuid.UUID {
+	if user := GetCurrentUser(ctx); user != nil {
+		return user.ID
+	}
+	return uuid.Nil
+}
+
 func IsRole(ctx context.Context, requiredRole models.RoleEnum) bool {
 	var roles []models.RoleEnum
 

@@ -16,10 +16,10 @@ import (
 )
 
 func (s *Edit) QueryCount(ctx context.Context, filter models.EditQueryInput) (int, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildEditQuery(psql, filter, user.ID, true)
+	query, err := s.buildEditQuery(psql, filter, userID, true)
 	if err != nil {
 		return 0, err
 	}
@@ -28,10 +28,10 @@ func (s *Edit) QueryCount(ctx context.Context, filter models.EditQueryInput) (in
 }
 
 func (s *Edit) QueryEdits(ctx context.Context, filter models.EditQueryInput) ([]models.Edit, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildEditQuery(psql, filter, user.ID, false)
+	query, err := s.buildEditQuery(psql, filter, userID, false)
 	if err != nil {
 		return nil, err
 	}

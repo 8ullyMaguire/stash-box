@@ -21,7 +21,7 @@ func (s *Scene) Query(ctx context.Context, input models.SceneQueryInput) ([]mode
 }
 
 func (s *Scene) QueryForPerformer(ctx context.Context, input models.SceneQueryInput, performerID *uuid.UUID) ([]models.Scene, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	filter, _, noMatch, err := s.lowerQueryLanguage(ctx, input)
 	if err != nil {
@@ -36,7 +36,7 @@ func (s *Scene) QueryForPerformer(ctx context.Context, input models.SceneQueryIn
 	input = filter
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildSceneQuery(ctx, psql, input, performerID, user.ID, false)
+	query, err := s.buildSceneQuery(ctx, psql, input, performerID, userID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (s *Scene) QueryCount(ctx context.Context, input models.SceneQueryInput) (i
 }
 
 func (s *Scene) QueryCountForPerformer(ctx context.Context, input models.SceneQueryInput, performerID *uuid.UUID) (int, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	filter, _, noMatch, err := s.lowerQueryLanguage(ctx, input)
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *Scene) QueryCountForPerformer(ctx context.Context, input models.SceneQu
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-	innerQuery, err := s.buildSceneQuery(ctx, psql, input, performerID, user.ID, true)
+	innerQuery, err := s.buildSceneQuery(ctx, psql, input, performerID, userID, true)
 	if err != nil {
 		return 0, err
 	}

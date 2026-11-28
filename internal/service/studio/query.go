@@ -14,12 +14,12 @@ import (
 )
 
 func (s *Studio) Query(ctx context.Context, input models.StudioQueryInput) (*models.QueryStudiosResultType, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
 	// Build data query
-	query := s.buildStudioQuery(psql, input, user.ID, false)
+	query := s.buildStudioQuery(psql, input, userID, false)
 
 	// Apply sort
 	query = queryhelper.ApplySortParams(query, "studios", input.Sort, input.Direction, "name", "ASC")
@@ -28,7 +28,7 @@ func (s *Studio) Query(ctx context.Context, input models.StudioQueryInput) (*mod
 	query = queryhelper.ApplyPagination(query, input.Page, input.PerPage)
 
 	// Get count
-	countQuery := s.buildStudioQuery(psql, input, user.ID, true)
+	countQuery := s.buildStudioQuery(psql, input, userID, true)
 	count, err := queryhelper.ExecuteCount(ctx, countQuery, s.queries.DB(), "QueryStudiosCount")
 	if err != nil {
 		return nil, err

@@ -14,10 +14,10 @@ import (
 )
 
 func (s *Performer) Query(ctx context.Context, input models.PerformerQueryInput) ([]models.Performer, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, false)
+	query := s.buildPerformerQuery(psql, input, userID, false)
 
 	// Apply sort
 	query = s.applyPerformerSort(query, input)
@@ -47,10 +47,10 @@ func (s *Performer) Query(ctx context.Context, input models.PerformerQueryInput)
 }
 
 func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryInput) (int, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, true)
+	query := s.buildPerformerQuery(psql, input, userID, true)
 
 	// Custom plan: the performer count's selectivity depends on the filter values, and a
 	// generic plan is then computed over the wrong number of rows. Upstream PR #1280.

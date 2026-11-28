@@ -37,7 +37,7 @@ import (
 // hierarchy creates. EXCLUDED tags stay in too: "the thing you just ruled out is how 40% of
 // these are tagged" is a fact, and hiding it would make the list quietly editorial.
 func (s *Scene) Facets(ctx context.Context, input models.SceneQueryInput, limit int, minCount int) (*models.TagFacets, error) {
-	user := auth.GetCurrentUser(ctx)
+	userID := auth.CurrentUserID(ctx)
 
 	filter, _, noMatch, err := s.lowerQueryLanguage(ctx, input)
 	if err != nil {
@@ -51,7 +51,7 @@ func (s *Scene) Facets(ctx context.Context, input models.SceneQueryInput, limit 
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-	seed, err := s.buildSceneQuery(ctx, psql, filter, nil, user.ID, true)
+	seed, err := s.buildSceneQuery(ctx, psql, filter, nil, userID, true)
 	if err != nil {
 		return nil, err
 	}
