@@ -24,10 +24,16 @@ type Querier interface {
 	// The FIRST acceptance stands: COALESCE makes a second call a no-op rather than a rewrite, and the
 	// upsert covers a member who has no user_trust row yet (every column in that table has a default).
 	AcceptContentTerms(ctx context.Context, userID uuid.UUID) error
-	// Distinct accounts with at least one WRITE in the trailing 30 days. A read, an API
-	// poll (users.last_api_call), a guest row and a bot do not count. The three tables are
-	// the ones that already record human contribution; no counter is kept at a mutation site.
-	AccessMAU(ctx context.Context, since time.Time) (int64, error)
+	// The same activity signal the instance-metrics snapshot uses: a member who
+	// called the API in the window. Distinct accounts, bots and the deleted-user row excluded.
+	AccessMAUApiActivity(ctx context.Context, since time.Time) (int64, error)
+	// Accounts CREATED in the window. A returning writer is deliberately not counted:
+	// this signal answers "how many people joined here recently", not "who is active".
+	AccessMAUSignups(ctx context.Context, since time.Time) (int64, error)
+	// Distinct non-bot accounts with at least one WRITE in the window. A read, an API
+	// poll, a guest row and a bot do not count. The three tables are the ones that
+	// already record human contribution; no counter is kept at a mutation site.
+	AccessMAUWrites(ctx context.Context, since time.Time) (int64, error)
 	AddAuthoredQuestItem(ctx context.Context, arg AddAuthoredQuestItemParams) (AuthoredQuestItem, error)
 	// Proposes a candidate.
 	//

@@ -12,7 +12,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const accessMAU = `-- name: AccessMAU :one
+const accessMAUApiActivity = `-- name: AccessMAUApiActivity :one
+SELECT COUNT(*)::bigint AS mau
+FROM users u
+WHERE u.name <> '[deleted user]'
+  AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'BOT')
+  AND u.last_api_call >= $1::timestamp
+`
+
+// The same activity signal the instance-metrics snapshot uses: a member who
+// called the API in the window. Distinct accounts, bots and the deleted-user row excluded.
+func (q *Queries) AccessMAUApiActivity(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, accessMAUApiActivity, since)
+	var mau int64
+	err := row.Scan(&mau)
+	return mau, err
+}
+
+const accessMAUSignups = `-- name: AccessMAUSignups :one
+SELECT COUNT(*)::bigint AS mau
+FROM users u
+WHERE u.name <> '[deleted user]'
+  AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'BOT')
+  AND u.created_at >= $1::timestamp
+`
+
+// Accounts CREATED in the window. A returning writer is deliberately not counted:
+// this signal answers "how many people joined here recently", not "who is active".
+func (q *Queries) AccessMAUSignups(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, accessMAUSignups, since)
+	var mau int64
+	err := row.Scan(&mau)
+	return mau, err
+}
+
+const accessMAUWrites = `-- name: AccessMAUWrites :one
 SELECT COUNT(*)::bigint AS mau
 FROM (
   SELECT user_id FROM edits
@@ -30,11 +64,11 @@ WHERE u.name <> '[deleted user]'
                     WHERE r.user_id = u.id AND r.role = 'BOT')
 `
 
-// Distinct accounts with at least one WRITE in the trailing 30 days. A read, an API
-// poll (users.last_api_call), a guest row and a bot do not count. The three tables are
-// the ones that already record human contribution; no counter is kept at a mutation site.
-func (q *Queries) AccessMAU(ctx context.Context, since time.Time) (int64, error) {
-	row := q.db.QueryRow(ctx, accessMAU, since)
+// Distinct non-bot accounts with at least one WRITE in the window. A read, an API
+// poll, a guest row and a bot do not count. The three tables are the ones that
+// already record human contribution; no counter is kept at a mutation site.
+func (q *Queries) AccessMAUWrites(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, accessMAUWrites, since)
 	var mau int64
 	err := row.Scan(&mau)
 	return mau, err

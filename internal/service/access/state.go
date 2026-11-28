@@ -17,12 +17,12 @@ type State struct {
 	MAU        int64
 	Since      time.Time
 	WindowDays int
+	Signal     string
+	Source     string
 	Streak     int
 	ObservedOn time.Time
 	ComputedAt time.Time
 }
-
-const WindowDays = 30
 
 var snapshot atomic.Value // stores *State
 
@@ -30,7 +30,11 @@ func CurrentState() *State {
 	if s, ok := snapshot.Load().(*State); ok {
 		return s
 	}
-	return &State{WindowDays: WindowDays}
+	rules := CurrentRules()
+	return &State{
+		WindowDays: rules.WindowDays, Signal: rules.Signal,
+		Source: rules.Source,
+	}
 }
 
 // Service is the only DB-aware half of this package.
@@ -44,21 +48,36 @@ func (s *Service) Load(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	rules := CurrentRules()
 	currentTier.Store(int32(row.Tier))
 	snapshot.Store(&State{
-		Tier: int(row.Tier), MAU: row.Mau, WindowDays: WindowDays,
+		Tier: int(row.Tier), MAU: row.Mau, WindowDays: rules.WindowDays,
+		Signal: rules.Signal, Source: rules.Source,
 		Streak: int(row.Streak), ObservedOn: row.ObservedOn.Time,
 		ComputedAt: row.ComputedAt.Time,
 	})
 	return nil
 }
 
-// Refresh measures MAU, applies the dwell rule, and writes ONE row. Called @daily.
-func (s *Service) Refresh(ctx context.Context) error {
-	now := time.Now().UTC()
-	since := now.AddDate(0, 0, -WindowDays)
+func (s *Service) measure(ctx context.Context, since time.Time, signal string) (int64, error) {
+	switch signal {
+	case "api_activity":
+		return s.queries.AccessMAUApiActivity(ctx, since)
+	case "signups":
+		return s.queries.AccessMAUSignups(ctx, since)
+	default:
+		return s.queries.AccessMAUWrites(ctx, since)
+	}
+}
 
-	mau, err := s.queries.AccessMAU(ctx, since)
+// Refresh measures MAU, applies dwell unless the operator pinned or froze the
+// tier, and writes ONE row. Called @daily.
+func (s *Service) Refresh(ctx context.Context) error {
+	rules := CurrentRules()
+	now := time.Now().UTC()
+	since := now.AddDate(0, 0, -rules.WindowDays)
+
+	mau, err := s.measure(ctx, since, rules.Signal)
 	if err != nil {
 		return err
 	}
@@ -67,37 +86,41 @@ func (s *Service) Refresh(ctx context.Context) error {
 		return err
 	}
 
-	t := CurrentThresholds()
-	candidate := CandidateTier(int(row.Tier), int(mau), t)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	observed := time.Date(row.ObservedOn.Time.Year(), row.ObservedOn.Time.Month(),
-		row.ObservedOn.Time.Day(), 0, 0, 0, 0, time.UTC)
-
-	streak := int(row.Streak)
-	if !observed.Equal(today) {
-		if candidate != int(row.Tier) {
-			streak++
-		} else {
-			streak = 0
+	candidate := CandidateTier(int(row.Tier), int(mau), rules.Boundaries)
+	tier, streak := candidate, int(row.Streak)
+	switch {
+	case rules.ForcedTier >= 0:
+		tier, streak = rules.ForcedTier, 0
+	case !rules.Enabled:
+		tier, streak = int(row.Tier), 0
+	default:
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		observed := time.Date(row.ObservedOn.Time.Year(), row.ObservedOn.Time.Month(),
+			row.ObservedOn.Time.Day(), 0, 0, 0, 0, time.UTC)
+		if !observed.Equal(today) {
+			if candidate != int(row.Tier) {
+				streak++
+			} else {
+				streak = 0
+			}
 		}
-	}
-	tier := int(row.Tier)
-	if streak >= t.Dwell {
-		tier = candidate
-		streak = 0
+		if streak >= rules.DwellDays {
+			tier, streak = candidate, 0
+		}
 	}
 
 	if err := s.queries.UpsertAccessTierState(ctx, queries.UpsertAccessTierStateParams{
 		Tier: int16(tier), Mau: mau, Streak: int16(streak),
-		ObservedOn: pgtype.Date{Time: today, Valid: true},
+		ObservedOn: pgtype.Date{Time: now.Truncate(24 * time.Hour), Valid: true},
 		ComputedAt: pgtype.Timestamptz{Time: now, Valid: true},
 	}); err != nil {
 		return err
 	}
 	currentTier.Store(int32(tier))
 	snapshot.Store(&State{
-		Tier: tier, MAU: mau, Since: since, WindowDays: WindowDays,
-		Streak: streak, ObservedOn: today, ComputedAt: now,
+		Tier: tier, MAU: mau, Since: since, WindowDays: rules.WindowDays,
+		Signal: rules.Signal, Source: rules.Source,
+		Streak: streak, ObservedOn: now.Truncate(24 * time.Hour), ComputedAt: now,
 	})
 	return nil
 }

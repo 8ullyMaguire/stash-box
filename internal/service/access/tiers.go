@@ -1,96 +1,119 @@
 // Package access owns the ONE decision about how open this instance is.
-// Every gate in the product calls Current() or one of the helpers here; no route
-// recomputes the tier from MAU, and no config value is read by a second predicate.
+// Every gate in the product calls Current() or one of the helpers here; the
+// ladder itself is file-backed config, not a compiled table.
 package access
 
 import (
+	"strconv"
 	"sync/atomic"
 
 	"github.com/stashapp/stash-box/internal/config"
 )
 
-// Policy is one row of the ladder. It is data so the DNA document can publish the
-// exact table the gates enforce, rather than a prose summary that drifts from it.
-type Policy struct {
-	Name                  string `json:"name"`
-	MinMAU                int    `json:"mau_min"`
-	AnonymousRead         bool   `json:"anonymous_read"`
-	Registration          string `json:"registration"`
-	GuestWrites           bool   `json:"guest_writes"`
-	VoteMinLevel          int    `json:"vote_min_level"`
-	EditMinLevel          int    `json:"edit_min_level"`
-	UploadMinLevel        int    `json:"upload_min_level"`
-	APIKeyMinLevel        int    `json:"api_key_min_level"`
-	Moderation            string `json:"moderation"`
-	GuestUploadQuarantine bool   `json:"guest_upload_quarantine"`
-}
+// Policy is the config row itself. One struct, read by the gates and published by DNA.
+type Policy = config.AccessTierConfig
 
-// Policies is the closed ladder. Index == tier number.
-var Policies = []Policy{
-	{Name: "open", MinMAU: 0, AnonymousRead: true, Registration: "open", GuestWrites: true,
-		VoteMinLevel: 0, EditMinLevel: 0, UploadMinLevel: 0, APIKeyMinLevel: 0,
-		Moderation: "owner+trusted", GuestUploadQuarantine: true},
-	{Name: "accounted", MinMAU: 50, AnonymousRead: true, Registration: "account", GuestWrites: false,
-		VoteMinLevel: 1, EditMinLevel: 1, UploadMinLevel: 1, APIKeyMinLevel: 2,
-		Moderation: "owner+trusted", GuestUploadQuarantine: true},
-	{Name: "trusted", MinMAU: 200, AnonymousRead: true, Registration: "invite", GuestWrites: false,
-		VoteMinLevel: 2, EditMinLevel: 2, UploadMinLevel: 2, APIKeyMinLevel: 3,
-		Moderation: "jury", GuestUploadQuarantine: false},
-}
+func Policies() []Policy { return config.GetAccessTiers() }
 
 func PolicyFor(tier int) Policy {
-	if tier < 0 || tier >= len(Policies) {
-		return Policies[0]
+	rows := Policies()
+	if len(rows) == 0 {
+		return Policy{}
 	}
-	return Policies[tier]
+	if tier < 0 || tier >= len(rows) {
+		return rows[0]
+	}
+	return rows[tier]
 }
 
 func TierName(tier int) string { return PolicyFor(tier).Name }
 
-type Thresholds struct {
-	Up1   int `json:"tier_1_at"`
-	Up2   int `json:"tier_2_at"`
-	Down1 int `json:"tier_1_exit_at"`
-	Down2 int `json:"tier_2_exit_at"`
-	Dwell int `json:"dwell_days"`
+type Boundary struct {
+	Up   int `json:"up_at"`
+	Down int `json:"down_at"`
 }
 
-func CurrentThresholds() Thresholds {
-	return Thresholds{
-		Up1: config.GetAccessTier1At(), Up2: config.GetAccessTier2At(),
-		Down1: config.GetAccessTier1ExitAt(), Down2: config.GetAccessTier2ExitAt(),
-		Dwell: config.GetAccessTierDwellDays(),
+func Boundaries() []Boundary {
+	rows := Policies()
+	out := make([]Boundary, 0, max(0, len(rows)-1))
+	for i := 1; i < len(rows); i++ {
+		out = append(out, Boundary{Up: rows[i].UpAt, Down: rows[i].DownAt})
+	}
+	return out
+}
+
+type Rules struct {
+	Enabled    bool
+	ForcedTier int
+	WindowDays int
+	DwellDays  int
+	Signal     string
+	AgeGate    string
+	Boundaries []Boundary
+	Source     string // computed | forced | frozen
+}
+
+func CurrentRules() Rules {
+	a := config.GetAccessConfig()
+	source := "computed"
+	if a.ForcedTier >= 0 {
+		source = "forced"
+	} else if !a.Enabled {
+		source = "frozen"
+	}
+	return Rules{
+		Enabled: a.Enabled, ForcedTier: a.ForcedTier,
+		WindowDays: a.WindowDays, DwellDays: a.DwellDays,
+		Signal: a.ActivitySignal, AgeGate: config.GetAgeGate(),
+		Boundaries: Boundaries(), Source: source,
 	}
 }
 
-// CandidateTier is the tier this MAU would select with no dwell. Upward moves use the
-// upper thresholds; downward moves use the lower ones, so a site at 45 does not flap.
-func CandidateTier(current, mau int, t Thresholds) int {
+// CandidateTier walks any number of boundaries. Upward uses Up, downward uses
+// Down, and a large drop reaches the correct tier in one pass.
+func CandidateTier(current, mau int, boundaries []Boundary) int {
 	next := current
-	if next < 1 && mau >= t.Up1 {
-		next = 1
-	}
-	if next < 2 && mau >= t.Up2 {
-		next = 2
-	}
-	// "Down at 180/40" means AT OR BELOW that number, the mirror of "up at
-	// 50/200". A large drop walks both steps: a tier that no longer has the
-	// activity for tier 1 should not sit at tier 1 because it skipped one.
-	if next == 2 && mau <= t.Down2 {
-		next = 1
-	}
-	if next == 1 && mau <= t.Down1 {
+	if next < 0 {
 		next = 0
+	}
+	if next > len(boundaries) {
+		next = len(boundaries)
+	}
+	for next < len(boundaries) && mau >= boundaries[next].Up {
+		next++
+	}
+	for next > 0 && mau <= boundaries[next-1].Down {
+		next--
 	}
 	return next
 }
 
-// Current is the active tier, set at startup and refreshed daily. It never recomputes
-// from config: a config edit takes effect on the next daily run, which is the only
-// way the published tier and the enforced tier can be the same number.
 func Current() int { return int(currentTier.Load()) }
 
-func GuestWritesAllowed() bool { return Current() == 0 && config.GetPublicAccess() }
-func RegistrationClosed() bool { return Current() >= 2 }
+// The last configured tier is the admission-closed tier, whatever its name.
+func RegistrationClosed() bool { return Current() >= len(Policies())-1 }
+
+func GuestWritesAllowed() bool {
+	return PolicyFor(Current()).GuestWrites && config.GetPublicAccess()
+}
+
+// MAUDefinition is the ONE sentence describing the configured signal. The
+// measurement dispatcher and the DNA document both call it.
+func MAUDefinition(signal string, windowDays int) string {
+	window := strconv.Itoa(windowDays)
+	switch signal {
+	case "api_activity":
+		return "Distinct non-bot accounts whose last authenticated API call " +
+			"(users.last_api_call) falls in the trailing " + window +
+			" days; writes and signups excluded."
+	case "signups":
+		return "Distinct non-bot accounts created in the trailing " + window +
+			" days; returning writers excluded."
+	default:
+		return "Distinct non-bot accounts with at least one row in edits, edit_votes or " +
+			"trust_events in the trailing " + window +
+			" days; guest writes, reads and bots excluded."
+	}
+}
 
 var currentTier atomic.Int32

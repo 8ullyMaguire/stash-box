@@ -58,8 +58,55 @@ func TestMAUCountsWritersNotReadersBotsOrOldRows(t *testing.T) {
 		VALUES ($1, 'edit_approved', 1, now())`, writer3)
 	require.NoError(t, err)
 
-	got, err := queries.New(db).AccessMAU(ctx, time.Now().UTC().AddDate(0, 0, -30))
+	got, err := queries.New(db).AccessMAUWrites(ctx, time.Now().UTC().AddDate(0, 0, -30))
 	require.NoError(t, err)
 	require.Equal(t, int64(3), got,
 		"three writers in-window; the reader, bot and out-of-window writer are excluded")
+}
+
+func TestMAUSignalVariantsCountTheirOwnDefinition(t *testing.T) {
+	ctx := context.Background()
+	db := dbtest.DB()
+	q := queries.New(db)
+
+	insertUser := func(name string, lastCall, created time.Time) {
+		id := uuid.Must(uuid.NewV4())
+		_, err := db.Exec(ctx, `INSERT INTO users
+			(id, name, password_hash, email, api_key, last_api_call, created_at, updated_at)
+			VALUES ($1, $2, 'x', $3, $4, $5, $6, $6)`,
+			id, name, name+"@example.test", uuid.Must(uuid.NewV4()).String(),
+			lastCall, created)
+		require.NoError(t, err)
+	}
+
+	now := time.Now().UTC()
+	old := now.AddDate(0, 0, -40)
+	// One recent API caller with an old signup; one fresh signup with an old API call.
+	insertUser("signal-api", now, old)
+	insertUser("signal-signup", old, now)
+	// A fresh writer whose only fresh signal is a write, counted by `writes` only.
+	writer := uuid.Must(uuid.NewV4())
+	_, err := db.Exec(ctx, `INSERT INTO users
+		(id, name, password_hash, email, api_key, last_api_call, created_at, updated_at)
+		VALUES ($1, $2, 'x', $3, $4, $5, $5, $5)`,
+		writer, "signal-writer", "signal-writer@example.test", uuid.Must(uuid.NewV4()).String(), old)
+	require.NoError(t, err)
+	_, err = db.Exec(ctx, `INSERT INTO edits
+		(id, user_id, operation, target_type, status, created_at, updated_at)
+		VALUES ($1, $2, 'UPDATE', 'performer', 'PENDING', $3, $3)`,
+		uuid.Must(uuid.NewV4()), writer, now)
+	require.NoError(t, err)
+
+	since := now.AddDate(0, 0, -30)
+	api, err := q.AccessMAUApiActivity(ctx, since)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), api, "only users.last_api_call is in-window")
+
+	signups, err := q.AccessMAUSignups(ctx, since)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), signups, "only users.created_at is in-window")
+
+	writes, err := q.AccessMAUWrites(ctx, since)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), writes, "only the fresh edit is in-window")
 }
