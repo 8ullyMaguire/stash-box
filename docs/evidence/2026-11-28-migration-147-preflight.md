@@ -52,3 +52,22 @@ evidence, **leave live data untouched**. The script `scripts/merge-case-variant-
 the deterministic plan by default and writes only with explicit `--apply`. It was not run with
 `--apply`. Until the owner merges the 22 rows, migration 147 — and therefore a new binary deploy —
 is blocked.
+
+## Dry-run result (after renumbering)
+
+The script was copied to the host and run with only `--dry-run` semantics:
+
+```
+$ ~/merge-case-variant-aliases.sh "$DSN" | tail -n +2 | grep -c ' | '
+22
+```
+
+Sample plan rows (`performer_id | folded | keeper | variants | rows_to_delete`):
+
+```
+01a1a794-9dcd-72cd-8217-ca7c1126bbdf | melisabunnny | MelisaBunnny | MelisaBunnny ; Melisabunnny | 1
+01a1a794-b1c2-7fdb-a0b1-1ed4dd4d9a25 | lilahanne    | Lilahanne    | Lilahanne ; lilahanne        | 1
+01a1a795-46ab-7cfd-aed2-d1f50221211f | submiss ann  | SubMiss Ann  | SubMiss Ann ; SubMiss Ann    | 1
+```
+
+No live rows were deleted. The DSN was assembled in-process and never written to a file or log.

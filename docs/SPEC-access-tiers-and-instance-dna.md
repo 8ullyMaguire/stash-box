@@ -202,9 +202,9 @@ signals and age-gate mechanisms became configurable, and DNA publishes an `enfor
 DNA, anonymous READ, the age cookie and `/dna.json` are green; the two DB-backed tests (writers-only
 MAU and tier-2 invite enforcement) pass against `stashbox-pg-r074` on port 5436.
 
-The integration suite as a whole is BLOCKED by a pre-existing duplicate migration number 100
-(`100_bounty_pricing_audit.up.sql` and `100_performer_aliases_case_insensitive.up.sql`): golang-migrate
-refuses to boot, so the DB-backed tests were run with the second file temporarily moved aside and
-restored. Renumbering it is deliberately NOT part of this change: a live database may already have
-version 100 applied and the rename needs an operator decision, not a side effect of a feature build.
+The duplicate migration 100 collision was RESOLVED on evidence on 2026-11-28: the deployed DB is at
+version 145 clean and owns `bounty_pricing_audit`, so the alias migration was renumbered to 147
+(see `docs/evidence/2026-11-28-migration-147-preflight.md`). The full integration suite can boot
+without the temporary workaround. Migration 147 itself is blocked on 22 case-variant aliases in the
+live DB; the owner chose a dry-run cleanup script and no live data changes.
 

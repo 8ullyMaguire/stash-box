@@ -21,7 +21,7 @@ BEGIN
         HAVING count(*) > 1
     ) THEN
         RAISE EXCEPTION
-            'case-variant performer aliases exist for one performer; merge them before migration 100';
+            'case-variant performer aliases exist for one performer; merge them before migration 147';
     END IF;
 END $$;
 

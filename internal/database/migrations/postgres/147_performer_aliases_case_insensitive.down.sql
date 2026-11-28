@@ -1,4 +1,4 @@
--- Reverse migration 100: restore the original case-sensitive constraint.
+-- Reverse migration 147: restore the original case-sensitive constraint.
 DROP INDEX IF EXISTS performer_aliases_performer_id_alias_lower_key;
 
 ALTER TABLE performer_aliases
