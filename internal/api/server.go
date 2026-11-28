@@ -137,6 +137,15 @@ func authenticateHandler(fac service.Factory) func(http.Handler) http.Handler {
 			ctx = context.WithValue(ctx, auth.ContextUser, u)
 			ctx = context.WithValue(ctx, auth.ContextRoles, roles)
 			ctx = context.WithValue(ctx, auth.ContextTrustLevel, level)
+			// A signed guest cookie grants exactly the write roles the current tier
+			// publishes, and only when no user is present. A tampered cookie is ignored.
+			if u == nil && gates.IsEnforced("guest_writes") && access.GuestWritesAllowed() {
+				if guestID, ok := guestFromRequest(r); ok {
+					roles = []models.RoleEnum{models.RoleEnumRead, models.RoleEnumVote}
+					ctx = context.WithValue(ctx, auth.ContextRoles, roles)
+					ctx = context.WithValue(ctx, auth.ContextGuestID, guestID)
+				}
+			}
 
 			span := trace.SpanFromContext(ctx)
 			if span.SpanContext().IsValid() && u != nil {

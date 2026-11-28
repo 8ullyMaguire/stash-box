@@ -1,6 +1,6 @@
 import { faBell as faBellOutlined } from "@fortawesome/free-regular-svg-icons";
 import { faBell, faBook, faUser } from "@fortawesome/free-solid-svg-icons";
-import { type FC, useEffect, useMemo } from "react";
+import { type FC, useEffect, useMemo, useRef } from "react";
 import { Badge, Nav, Navbar } from "react-bootstrap";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Icon } from "src/components/fragments";
@@ -62,6 +62,20 @@ const Main: FC<Props> = ({ children }) => {
   // A guest must not be redirected while the config query is still in flight:
   // otherwise a cold load bounces to /login even when public_access is on.
   const publicAccess = configData?.getConfig.public_access ?? false;
+
+  // A signed guest identity lets an anonymous visitor vote while the tier allows
+  // it. It is minted once per anonymous page load and never creates a user row.
+  const guestMinted = useRef(false);
+  useEffect(() => {
+    if (guestMinted.current || loading || configLoading || user || !publicAccess) return;
+    guestMinted.current = true;
+    fetch(`${getPlatformURL()}guest`, {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(() => {
+      guestMinted.current = false;
+    });
+  }, [loading, configLoading, user, publicAccess]);
 
   const guidelinesURL = configData?.getConfig.guidelines_url;
 

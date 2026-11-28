@@ -31,7 +31,7 @@ func TestStashBoxConfigPolicy(t *testing.T) {
 	if err := json.Unmarshal([]byte(cfg.Enforcement), &enforcement); err != nil {
 		t.Fatalf("enforcement is not JSON: %v", err)
 	}
-	if !enforcement["anonymous_read"] || enforcement["vote_min_level"] {
+	if !enforcement["anonymous_read"] || !enforcement["vote_min_level"] || enforcement["moderation"] {
 		t.Fatalf("enforcement payload disagrees with the registry: %+v", enforcement)
 	}
 

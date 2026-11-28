@@ -535,6 +535,7 @@ type Querier interface {
 	// it: a fork of a published list is NOT published, because the source's publication is the source
 	// owner's decision and not one a copy inherits.
 	CreateForkedList(ctx context.Context, arg CreateForkedListParams) (List, error)
+	CreateGuestEditVote(ctx context.Context, arg CreateGuestEditVoteParams) error
 	// Identification board queries (SPEC §5, migration 79).
 	//
 	// Three tables with one rule running through all of them: a vote is EVIDENCE, not
@@ -1662,6 +1663,7 @@ type Querier interface {
 	GetEditPerformerPiercings(ctx context.Context, id uuid.UUID) ([]GetEditPerformerPiercingsRow, error)
 	GetEditPerformerTattoos(ctx context.Context, id uuid.UUID) ([]GetEditPerformerTattoosRow, error)
 	GetEditTargetID(ctx context.Context, id uuid.UUID) (GetEditTargetIDRow, error)
+	GetEditVoteByGuest(ctx context.Context, arg GetEditVoteByGuestParams) (EditVote, error)
 	GetEditVotes(ctx context.Context, editID uuid.UUID) ([]EditVote, error)
 	GetEditVotesByEditIDs(ctx context.Context, editIds []uuid.UUID) ([]EditVote, error)
 	GetEditsByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Edit, error)

@@ -327,6 +327,7 @@ type EditVote struct {
 	UserID    uuid.NullUUID `db:"user_id" json:"user_id"`
 	CreatedAt time.Time     `db:"created_at" json:"created_at"`
 	Vote      string        `db:"vote" json:"vote"`
+	GuestID   *string       `db:"guest_id" json:"guest_id"`
 }
 
 type EloRating struct {

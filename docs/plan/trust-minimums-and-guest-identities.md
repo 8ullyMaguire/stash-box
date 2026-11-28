@@ -93,6 +93,24 @@ curl probe and browser walk. New checks after deploy:
 - `POST /guest` sets `sb_guest`; a second guest vote on one edit is refused; `/dna.json` shows the
   newly true enforcement flags.
 
+## Build status (2026-11-28)
+
+Implemented in commits `36955ed6` (trust floors) and the guest-identity follow-up. Evidence:
+- RED→GREEN: `TestTrustMinimumRefusesAUserBelowTheFloor` failed with
+  `undefined: ContextTrustLevel / ValidateRoleWithTrust`, then passed after the context key and
+  `ValidateRoleWithTrust` were added.
+- `TestGuestCookieIsSignedAndTamperRefused` failed with `undefined: guestToken`, then passed after
+  the signed cookie helper was added. `TestGuestVoteWritesOneRowAndRefusesADuplicate` failed at the
+  first guest vote, then passed after the migration/query/service branch landed.
+- Mutation arm on `TestCurrentEnforcementMatchesApprovedGates`: setting
+  `vote_min_level` false made the test fail with `vote_min_level is not enforced`; restored and green.
+- Stale premise updated: `config_graphql_test.go` used to assert vote_min_level was NOT enforced;
+  D9 reverses that premise, so it now asserts enforced and `moderation` false.
+  `access_explain_test.go` now expects the seven enforced gates.
+- `go build ./...`, `gofmt -l`, `go vet` on affected packages: clean.
+- `go test -tags=integration -p 1 -count=1 ./...`: exit 0, 69 ok packages, no FAIL.
+- Frontend `node node_modules/vite/bin/vite.js build`: clean except the known chunk-size warning.
+
 ## Non-goals / rejected alternatives
 
 - Rejected: real `users` rows for guests (owner chose signed cookie, no DB user row).

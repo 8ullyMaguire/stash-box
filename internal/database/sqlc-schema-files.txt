@@ -142,3 +142,4 @@ internal/database/migrations/postgres/144_lint_detector_indexes.up.sql
 internal/database/migrations/postgres/145_eval_runs.up.sql
 internal/database/migrations/postgres/146_access_tier_state.up.sql
 internal/database/migrations/postgres/147_performer_aliases_case_insensitive.up.sql
+internal/database/migrations/postgres/148_guest_votes.up.sql

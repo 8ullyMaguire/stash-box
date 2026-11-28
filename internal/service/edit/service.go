@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
+	"github.com/stashapp/stash-box/internal/gates"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/models/validator"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/access"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
 	"github.com/stashapp/stash-box/internal/service/trust"
@@ -26,6 +29,7 @@ import (
 var ErrUnauthorizedUpdate = fmt.Errorf("only the creator can update edits")
 var ErrUpdateClosedEdit = fmt.Errorf("only pending edits can be updated")
 var ErrClosedEdit = fmt.Errorf("votes can only be cast on pending edits")
+var ErrDuplicateGuestVote = fmt.Errorf("this guest has already voted on this edit")
 var ErrUnauthorizedBot = fmt.Errorf("you do not have permission to submit bot edits")
 var ErrUpdateLimit = fmt.Errorf("edit update limit reached")
 var ErrSceneDraftRequired = fmt.Errorf("scenes have to be submitted through drafts")
@@ -1236,6 +1240,10 @@ func (s *Edit) UpdatePerformerEdit(ctx context.Context, id uuid.UUID, input mode
 
 func (s *Edit) CreateVote(ctx context.Context, input models.EditVoteInput) (*models.Edit, error) {
 	currentUser := auth.GetCurrentUser(ctx)
+	guestID, guest := auth.GuestID(ctx)
+	if currentUser == nil && !guest {
+		return nil, auth.ErrUnauthorized
+	}
 	var voteEdit *models.Edit
 	if err := s.withTxn(func(tx *queries.Queries) error {
 		var err error
@@ -1253,12 +1261,30 @@ func (s *Edit) CreateVote(ctx context.Context, input models.EditVoteInput) (*mod
 			return auth.ErrUnauthorized
 		}
 
-		if err := tx.CreateEditVote(ctx, queries.CreateEditVoteParams{
-			UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
-			EditID: voteEdit.ID,
-			Vote:   input.Vote.String(),
-		}); err != nil {
-			return err
+		if guest {
+			if !gates.IsEnforced("guest_writes") || !access.GuestWritesAllowed() {
+				return auth.ErrUnauthorized
+			}
+			if _, err := tx.GetEditVoteByGuest(ctx, queries.GetEditVoteByGuestParams{
+				EditID: voteEdit.ID, GuestID: &guestID,
+			}); err == nil {
+				return ErrDuplicateGuestVote
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if err := tx.CreateGuestEditVote(ctx, queries.CreateGuestEditVoteParams{
+				EditID: voteEdit.ID, GuestID: &guestID, Vote: input.Vote.String(),
+			}); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.CreateEditVote(ctx, queries.CreateEditVoteParams{
+				UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
+				EditID: voteEdit.ID,
+				Vote:   input.Vote.String(),
+			}); err != nil {
+				return err
+			}
 		}
 
 		// Re-fetch the edit to get the updated vote_count from the database trigger

@@ -33,6 +33,8 @@ func (rr rootRoutes) Routes(fac service.Factory) chi.Router {
 	// The age confirmation must be reachable without a cookie and is registered before
 	// the catch-all, which would otherwise serve it an HTML shell.
 	r.Post("/age-confirm", confirmAge)
+	// Guest identity is minted before the SPA catch-all, and carries no user row.
+	r.Post("/guest", mintGuest)
 
 	// The instance DNA fingerprint is read by a visitor choosing between instances,
 	// so it must be reachable before the SPA catch-all answers every path with HTML.

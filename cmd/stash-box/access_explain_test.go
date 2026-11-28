@@ -72,7 +72,7 @@ func TestAccessExplainDryRunUsesCandidateTier(t *testing.T) {
 		"current_tier: 0 (open)",
 		"dry_run_mau: 250",
 		"candidate_tier: 2 (trusted)",
-		"enforced: anonymous_read, registration",
+		"enforced: anonymous_read, api_key_min_level, edit_min_level, guest_writes, registration, upload_min_level, vote_min_level",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("explain output missing %q:\n%s", want, out)

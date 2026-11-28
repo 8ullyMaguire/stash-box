@@ -172,6 +172,13 @@ INSERT INTO edit_votes (edit_id, user_id, vote, created_at) VALUES ($1, $2, $3, 
 ON CONFLICT(edit_id, user_id)
 DO UPDATE SET (vote, created_at) = ($3, NOW());
 
+-- name: CreateGuestEditVote :exec
+INSERT INTO edit_votes (edit_id, user_id, guest_id, vote, created_at)
+VALUES ($1, NULL, $2, $3, NOW());
+
+-- name: GetEditVoteByGuest :one
+SELECT * FROM edit_votes WHERE edit_id = $1 AND guest_id = $2;
+
 -- name: GetEditVotes :many
 SELECT * FROM edit_votes WHERE edit_id = $1;
 

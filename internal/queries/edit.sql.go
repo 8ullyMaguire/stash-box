@@ -199,6 +199,22 @@ func (q *Queries) CreateEditVote(ctx context.Context, arg CreateEditVoteParams) 
 	return err
 }
 
+const createGuestEditVote = `-- name: CreateGuestEditVote :exec
+INSERT INTO edit_votes (edit_id, user_id, guest_id, vote, created_at)
+VALUES ($1, NULL, $2, $3, NOW())
+`
+
+type CreateGuestEditVoteParams struct {
+	EditID  uuid.UUID `db:"edit_id" json:"edit_id"`
+	GuestID *string   `db:"guest_id" json:"guest_id"`
+	Vote    string    `db:"vote" json:"vote"`
+}
+
+func (q *Queries) CreateGuestEditVote(ctx context.Context, arg CreateGuestEditVoteParams) error {
+	_, err := q.db.Exec(ctx, createGuestEditVote, arg.EditID, arg.GuestID, arg.Vote)
+	return err
+}
+
 const createPerformerEdit = `-- name: CreatePerformerEdit :exec
 INSERT INTO performer_edits (edit_id, performer_id) VALUES ($1, $2)
 `
@@ -789,8 +805,30 @@ func (q *Queries) GetEditTargetID(ctx context.Context, id uuid.UUID) (GetEditTar
 	return i, err
 }
 
+const getEditVoteByGuest = `-- name: GetEditVoteByGuest :one
+SELECT edit_id, user_id, created_at, vote, guest_id FROM edit_votes WHERE edit_id = $1 AND guest_id = $2
+`
+
+type GetEditVoteByGuestParams struct {
+	EditID  uuid.UUID `db:"edit_id" json:"edit_id"`
+	GuestID *string   `db:"guest_id" json:"guest_id"`
+}
+
+func (q *Queries) GetEditVoteByGuest(ctx context.Context, arg GetEditVoteByGuestParams) (EditVote, error) {
+	row := q.db.QueryRow(ctx, getEditVoteByGuest, arg.EditID, arg.GuestID)
+	var i EditVote
+	err := row.Scan(
+		&i.EditID,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.Vote,
+		&i.GuestID,
+	)
+	return i, err
+}
+
 const getEditVotes = `-- name: GetEditVotes :many
-SELECT edit_id, user_id, created_at, vote FROM edit_votes WHERE edit_id = $1
+SELECT edit_id, user_id, created_at, vote, guest_id FROM edit_votes WHERE edit_id = $1
 `
 
 func (q *Queries) GetEditVotes(ctx context.Context, editID uuid.UUID) ([]EditVote, error) {
@@ -807,6 +845,7 @@ func (q *Queries) GetEditVotes(ctx context.Context, editID uuid.UUID) ([]EditVot
 			&i.UserID,
 			&i.CreatedAt,
 			&i.Vote,
+			&i.GuestID,
 		); err != nil {
 			return nil, err
 		}
@@ -819,7 +858,7 @@ func (q *Queries) GetEditVotes(ctx context.Context, editID uuid.UUID) ([]EditVot
 }
 
 const getEditVotesByEditIDs = `-- name: GetEditVotesByEditIDs :many
-SELECT edit_id, user_id, created_at, vote FROM edit_votes WHERE edit_id = ANY($1::UUID[])
+SELECT edit_id, user_id, created_at, vote, guest_id FROM edit_votes WHERE edit_id = ANY($1::UUID[])
 `
 
 func (q *Queries) GetEditVotesByEditIDs(ctx context.Context, editIds []uuid.UUID) ([]EditVote, error) {
@@ -836,6 +875,7 @@ func (q *Queries) GetEditVotesByEditIDs(ctx context.Context, editIds []uuid.UUID
 			&i.UserID,
 			&i.CreatedAt,
 			&i.Vote,
+			&i.GuestID,
 		); err != nil {
 			return nil, err
 		}

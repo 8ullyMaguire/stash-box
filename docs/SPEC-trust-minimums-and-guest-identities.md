@@ -1,6 +1,9 @@
 # SPEC — trust-minimum enforcement and signed guest identities (2026-11-28)
 
-Status: adopted, not yet implemented. Plan: `docs/plan/trust-minimums-and-guest-identities.md`.
+Status: **adopted and implemented** (2026-11-28). Plan:
+`docs/plan/trust-minimums-and-guest-identities.md`. Verified by
+`go test -tags=integration -p 1 -count=1 ./...` (exit 0, 69 ok packages) and a browser probe after
+deploy.
 
 Owner decisions (clarify, 2026-11-28):
 - D9: trust minimums are enforced in the existing `hasRole` directive using a per-request trust
