@@ -1,0 +1,730 @@
+# PLAN — configurable access policy
+
+Date: 2026-11-28. Spec: `docs/SPEC-configurable-access-policy.md`.
+Repo: `~/code-local/go/stash-box`. Do not write into `docs/spec/` (generated tree).
+
+Plan-only artifact: symbols were checked against the tree before writing; code is compiled and tested
+during implementation, not in this step.
+
+## Phase 0 — RED baseline already measured
+
+```
+$ grep -rn 'GuestWritesAllowed' internal --include='*.go' | grep -v _test.go
+  -> definition only (0 enforcement callers)
+$ grep -rn 'VoteMinLevel' internal --include='*.go' | grep -v _test.go | head
+  -> struct field + three literal rows; no comparison, no refusal
+$ go test ./internal/service/access/ ./internal/config/ -count=1
+  -> ok (today's fixed ladder is green; that is the baseline to break and restore)
+```
+
+## Phase 1 — config types, defaults, getters, validation
+
+File `internal/config/config.go`.
+
+Add `strings` to imports (viper is already imported). Add near the other nested config structs:
+
+```go
+// AccessConfig is the single authority for how tiers are computed. The flat
+// access_tier_*_at keys were removed: one list of boundaries, one source of truth.
+type AccessConfig struct {
+	Enabled        bool   `mapstructure:"enabled"`
+	ForcedTier     int    `mapstructure:"forced_tier"` // -1 = compute
+	ActivitySignal string `mapstructure:"activity_signal"`
+	WindowDays     int    `mapstructure:"window_days"`
+	DwellDays      int    `mapstructure:"dwell_days"`
+}
+
+// AccessTierConfig is one row of the published ladder. The JSON tags make it the
+// exact shape /dna.json publishes; there is no second policy struct in access.
+type AccessTierConfig struct {
+	Name                  string `json:"name" mapstructure:"name"`
+	UpAt                  int    `json:"up_at" mapstructure:"up_at"`
+	DownAt                int    `json:"down_at" mapstructure:"down_at"`
+	AnonymousRead         bool   `json:"anonymous_read" mapstructure:"anonymous_read"`
+	Registration          string `json:"registration" mapstructure:"registration"`
+	GuestWrites           bool   `json:"guest_writes" mapstructure:"guest_writes"`
+	VoteMinLevel          int    `json:"vote_min_level" mapstructure:"vote_min_level"`
+	EditMinLevel          int    `json:"edit_min_level" mapstructure:"edit_min_level"`
+	UploadMinLevel        int    `json:"upload_min_level" mapstructure:"upload_min_level"`
+	APIKeyMinLevel        int    `json:"api_key_min_level" mapstructure:"api_key_min_level"`
+	Moderation            string `json:"moderation" mapstructure:"moderation"`
+	GuestUploadQuarantine bool   `json:"guest_upload_quarantine" mapstructure:"guest_upload_quarantine"`
+}
+```
+
+Add to the `config` struct beside `PublicAccess`:
+
+```go
+	AgeGate    string           `mapstructure:"age_gate"`
+	Access     AccessConfig     `mapstructure:"access"`
+	AccessTiers []AccessTierConfig `mapstructure:"access_tiers"`
+```
+
+Add the compiled default before `var C`:
+
+```go
+func defaultAccessTiers() []AccessTierConfig {
+	return []AccessTierConfig{
+		{Name: "open", UpAt: 0, DownAt: 0, AnonymousRead: true, Registration: "open",
+			GuestWrites: true, VoteMinLevel: 0, EditMinLevel: 0, UploadMinLevel: 0,
+			APIKeyMinLevel: 0, Moderation: "owner+trusted", GuestUploadQuarantine: true},
+		{Name: "accounted", UpAt: 50, DownAt: 40, AnonymousRead: true, Registration: "account",
+			GuestWrites: false, VoteMinLevel: 1, EditMinLevel: 1, UploadMinLevel: 1,
+			APIKeyMinLevel: 2, Moderation: "owner+trusted", GuestUploadQuarantine: true},
+		{Name: "trusted", UpAt: 200, DownAt: 180, AnonymousRead: true, Registration: "invite",
+			GuestWrites: false, VoteMinLevel: 2, EditMinLevel: 2, UploadMinLevel: 2,
+			APIKeyMinLevel: 3, Moderation: "jury", GuestUploadQuarantine: false},
+	}
+}
+```
+
+In `var C = &config{...}` replace the five flat threshold defaults with:
+
+```go
+	AgeGate: "interstitial",
+	Access: AccessConfig{
+		Enabled: true, ForcedTier: -1, ActivitySignal: "writes",
+		WindowDays: 30, DwellDays: 7,
+	},
+	AccessTiers: defaultAccessTiers(),
+```
+
+Remove `GetAccessTier1At`, `GetAccessTier2At`, `GetAccessTier1ExitAt`, `GetAccessTier2ExitAt`,
+`GetAccessTierDwellDays`. Add:
+
+```go
+func GetAgeGate() string                 { return C.AgeGate }
+func GetAccessConfig() AccessConfig      { return C.Access }
+func GetAccessTiers() []AccessTierConfig { return C.AccessTiers }
+```
+
+Add validation at the end of the file:
+
+```go
+// ValidateAccess refuses a policy that cannot be interpreted. Every refusal names
+// the key, because a silent fallback to a compiled default is how a typo becomes
+// a posture nobody chose.
+func ValidateAccess() error {
+	if len(C.AccessTiers) == 0 || len(C.AccessTiers) > 16 {
+		return fmt.Errorf("access_tiers must have 1..16 rows, got %d", len(C.AccessTiers))
+	}
+	seen := map[string]bool{}
+	prev := 0
+	for i, tier := range C.AccessTiers {
+		if tier.Name == "" || seen[tier.Name] {
+			return fmt.Errorf("access_tiers[%d].name must be non-empty and unique: %q", i, tier.Name)
+		}
+		seen[tier.Name] = true
+		if i == 0 && tier.UpAt != 0 {
+			return fmt.Errorf("access_tiers[0].up_at must be 0, got %d", tier.UpAt)
+		}
+		if i > 0 && tier.UpAt <= prev {
+			return fmt.Errorf("access_tiers[%d].up_at must exceed the previous up_at (%d), got %d", i, prev, tier.UpAt)
+		}
+		if i > 0 && tier.DownAt >= tier.UpAt {
+			return fmt.Errorf("access_tiers[%d].down_at must be below up_at (%d), got %d", i, tier.UpAt, tier.DownAt)
+		}
+		prev = tier.UpAt
+		switch tier.Registration {
+		case "open", "account", "invite":
+		default:
+			return fmt.Errorf("access_tiers[%d].registration = %q; want open|account|invite", i, tier.Registration)
+		}
+		switch tier.Moderation {
+		case "owner", "owner+trusted", "jury":
+		default:
+			return fmt.Errorf("access_tiers[%d].moderation = %q; want owner|owner+trusted|jury", i, tier.Moderation)
+		}
+		for key, level := range map[string]int{
+			"vote_min_level": tier.VoteMinLevel, "edit_min_level": tier.EditMinLevel,
+			"upload_min_level": tier.UploadMinLevel, "api_key_min_level": tier.APIKeyMinLevel,
+		} {
+			if level < 0 || level > 4 {
+				return fmt.Errorf("access_tiers[%d].%s = %d; want 0..4", i, key, level)
+			}
+		}
+	}
+	a := C.Access
+	if a.WindowDays <= 0 {
+		return fmt.Errorf("access.window_days must be > 0, got %d", a.WindowDays)
+	}
+	if a.DwellDays <= 0 {
+		return fmt.Errorf("access.dwell_days must be > 0, got %d", a.DwellDays)
+	}
+	if a.ForcedTier < -1 || a.ForcedTier >= len(C.AccessTiers) {
+		return fmt.Errorf("access.forced_tier = %d; want -1 or 0..%d", a.ForcedTier, len(C.AccessTiers)-1)
+	}
+	switch a.ActivitySignal {
+	case "writes", "api_activity", "signups":
+	default:
+		return fmt.Errorf("access.activity_signal = %q; want writes|api_activity|signups", a.ActivitySignal)
+	}
+	switch C.AgeGate {
+	case "interstitial", "sign_in", "none":
+	default:
+		return fmt.Errorf("age_gate = %q; want interstitial|sign_in|none", C.AgeGate)
+	}
+	allowed := map[string]bool{
+		"access.enabled": true, "access.forced_tier": true, "access.activity_signal": true,
+		"access.window_days": true, "access.dwell_days": true,
+	}
+	for _, key := range viper.AllKeys() {
+		key = strings.ToLower(key)
+		if strings.HasPrefix(key, "access.") && !allowed[key] {
+			return fmt.Errorf("unknown config key %q; access has no such setting", key)
+		}
+	}
+	return nil
+}
+```
+
+`fmt` may need adding to imports; check before editing.
+
+File `cmd/stash-box/init.go`: after `config.Initialize()` succeeds / at the end of the validation block:
+
+```go
+	if err := config.ValidateAccess(); err != nil {
+		fmt.Printf("Invalid access policy: %s\n", err)
+		os.Exit(1)
+	}
+```
+
+File `internal/config/validate_email_test.go`: replace the old default-threshold assertions with
+`TestAccessDefaults` checking `GetAccessConfig()` and `len(GetAccessTiers()) == 3`, plus the tier
+names and boundaries. The old `GetAccessTier*At` getters are gone; the test must not reference them.
+
+New `internal/config/access_file_test.go`:
+
+```go
+package config
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+)
+
+func TestAccessPolicyIsFileBacked(t *testing.T) {
+	old := *C
+	defer func() { *C = old; viper.Reset() }()
+	viper.Reset()
+	viper.SetConfigType("yaml")
+	doc := `
+age_gate: none
+access:
+  window_days: 9
+  activity_signal: signups
+  forced_tier: 1
+access_tiers:
+  - name: only
+    up_at: 0
+    down_at: 0
+    anonymous_read: true
+    registration: open
+    guest_writes: false
+    vote_min_level: 0
+    edit_min_level: 0
+    upload_min_level: 0
+    api_key_min_level: 0
+    moderation: owner
+    guest_upload_quarantine: false
+`
+	if err := viper.ReadConfig(bytes.NewBufferString(doc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	if GetAgeGate() != "none" || GetAccessConfig().WindowDays != 9 ||
+		GetAccessConfig().ForcedTier != 1 || len(GetAccessTiers()) != 1 ||
+		GetAccessTiers()[0].Name != "only" {
+		t.Fatalf("file values did not reach runtime: %+v %+v", GetAccessConfig(), GetAccessTiers())
+	}
+}
+
+func TestAccessTypoIsRefusedAtLoad(t *testing.T) {
+	old := *C
+	defer func() { *C = old; viper.Reset() }()
+	viper.Reset()
+	viper.SetConfigType("yaml")
+	if err := viper.ReadConfig(bytes.NewBufferString("access:\n  windowdays: 9\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	err := ValidateAccess()
+	if err == nil || !strings.Contains(err.Error(), "access.windowdays") {
+		t.Fatalf("typo was not refused with its own key: %v", err)
+	}
+}
+```
+
+Verification:
+
+```
+$ go test ./internal/config/ -count=1
+ok  github.com/stashapp/stash-box/internal/config  <time>s
+```
+
+## Phase 2 — activity-signal queries
+
+Replace `internal/queries/sql/access_mau.sql` content:
+
+```sql
+-- name: AccessMAUWrites :one
+SELECT COUNT(*)::bigint AS mau
+FROM (
+  SELECT user_id FROM edits
+    WHERE created_at >= @since::timestamp AND user_id IS NOT NULL
+  UNION
+  SELECT user_id FROM edit_votes
+    WHERE created_at >= @since::timestamp
+  UNION
+  SELECT user_id FROM trust_events
+    WHERE created_at >= @since
+) AS writers
+JOIN users u ON u.id = writers.user_id
+WHERE u.name <> '[deleted user]'
+  AND NOT EXISTS (SELECT 1 FROM user_roles r
+                    WHERE r.user_id = u.id AND r.role = 'BOT');
+
+-- name: AccessMAUApiActivity :one
+SELECT COUNT(*)::bigint AS mau
+FROM users u
+WHERE u.name <> '[deleted user]'
+  AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'BOT')
+  AND u.last_api_call >= @since::timestamp;
+
+-- name: AccessMAUSignups :one
+SELECT COUNT(*)::bigint AS mau
+FROM users u
+WHERE u.name <> '[deleted user]'
+  AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'BOT')
+  AND u.created_at >= @since::timestamp;
+```
+
+Regenerate:
+
+```
+$ bash scripts/gen-sqlc-schema-list.sh && sqlc generate
+```
+
+Expected: `internal/queries/access_mau.sql.go` has all three methods; `go build ./...` fails until
+Phase 3 updates the caller (that is the intended RED).
+
+## Phase 3 — access package over the ordered list
+
+File `internal/service/access/tiers.go` — replace the compiled `Policies` slice and flat thresholds:
+
+```go
+package access
+
+import (
+	"sync/atomic"
+
+	"github.com/stashapp/stash-box/internal/config"
+)
+
+// Policy is the config row itself. One struct, read by the gates and published by DNA.
+type Policy = config.AccessTierConfig
+
+func Policies() []Policy { return config.GetAccessTiers() }
+
+func PolicyFor(tier int) Policy {
+	rows := Policies()
+	if tier < 0 || tier >= len(rows) {
+		return rows[0]
+	}
+	return rows[tier]
+}
+
+func TierName(tier int) string { return PolicyFor(tier).Name }
+
+type Boundary struct {
+	Up   int `json:"up_at"`
+	Down int `json:"down_at"`
+}
+
+func Boundaries() []Boundary {
+	rows := Policies()
+	out := make([]Boundary, 0, max(0, len(rows)-1))
+	for i := 1; i < len(rows); i++ {
+		out = append(out, Boundary{Up: rows[i].UpAt, Down: rows[i].DownAt})
+	}
+	return out
+}
+
+type Rules struct {
+	Enabled    bool
+	ForcedTier int
+	WindowDays int
+	DwellDays  int
+	Signal     string
+	AgeGate    string
+	Boundaries []Boundary
+	Source     string // computed | forced | frozen
+}
+
+func CurrentRules() Rules {
+	a := config.GetAccessConfig()
+	source := "computed"
+	if a.ForcedTier >= 0 {
+		source = "forced"
+	} else if !a.Enabled {
+		source = "frozen"
+	}
+	return Rules{
+		Enabled: a.Enabled, ForcedTier: a.ForcedTier,
+		WindowDays: a.WindowDays, DwellDays: a.DwellDays,
+		Signal: a.ActivitySignal, AgeGate: config.GetAgeGate(),
+		Boundaries: Boundaries(), Source: source,
+	}
+}
+
+// CandidateTier walks any number of boundaries. Upward uses Up, downward uses
+// Down, and a large drop reaches the correct tier in one pass.
+func CandidateTier(current, mau int, boundaries []Boundary) int {
+	next := current
+	if next < 0 {
+		next = 0
+	}
+	if next > len(boundaries) {
+		next = len(boundaries)
+	}
+	for next < len(boundaries) && mau >= boundaries[next].Up {
+		next++
+	}
+	for next > 0 && mau <= boundaries[next-1].Down {
+		next--
+	}
+	return next
+}
+
+func Current() int { return int(currentTier.Load()) }
+
+// The last configured tier is the admission-closed tier, whatever its name.
+func RegistrationClosed() bool { return Current() >= len(Policies())-1 }
+
+func GuestWritesAllowed() bool {
+	return PolicyFor(Current()).GuestWrites && config.GetPublicAccess()
+}
+
+// MAUDefinition is the ONE sentence describing the configured signal. The
+// measurement dispatcher and the DNA document both call it.
+func MAUDefinition(signal string, windowDays int) string {
+	switch signal {
+	case "api_activity":
+		return "Distinct non-bot accounts whose last authenticated API call (users.last_api_call) " +
+			"falls in the trailing " + itoa(windowDays) + " days; writes and signups excluded."
+	case "signups":
+		return "Distinct non-bot accounts created in the trailing " + itoa(windowDays) +
+			" days; returning writers excluded."
+	default:
+		return "Distinct non-bot accounts with at least one row in edits, edit_votes or trust_events " +
+			"in the trailing " + itoa(windowDays) + " days; guest writes, reads and bots excluded."
+	}
+}
+
+func itoa(n int) string { // strconv.Itoa without another import in this small file
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
+}
+
+var currentTier atomic.Int32
+```
+
+Use `strconv.Itoa` instead of the local `itoa` if preferred; do not hand-write a second definition.
+
+File `internal/service/access/state.go`:
+
+```go
+// State gains Source and Signal:
+type State struct {
+	Tier       int
+	MAU        int64
+	Since      time.Time
+	WindowDays int
+	Signal     string
+	Source     string
+	Streak     int
+	ObservedOn time.Time
+	ComputedAt time.Time
+}
+```
+
+`CurrentState()` fallback becomes `&State{WindowDays: config.GetAccessConfig().WindowDays,
+Signal: config.GetAccessConfig().ActivitySignal, Source: "computed"}`.
+
+Replace the measurement part of `Refresh`:
+
+```go
+	rules := CurrentRules()
+	now := time.Now().UTC()
+	since := now.AddDate(0, 0, -rules.WindowDays)
+
+	mau, err := s.measure(ctx, since, rules.Signal)
+	if err != nil {
+		return err
+	}
+	row, err := s.queries.GetAccessTierState(ctx)
+	if err != nil {
+		return err
+	}
+
+	candidate := CandidateTier(int(row.Tier), int(mau), rules.Boundaries)
+	tier := candidate
+	streak := int(row.Streak)
+	if rules.ForcedTier >= 0 {
+		tier = rules.ForcedTier
+		streak = 0
+	} else if !rules.Enabled {
+		tier = int(row.Tier)
+		streak = 0
+	} else {
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		observed := time.Date(row.ObservedOn.Time.Year(), row.ObservedOn.Time.Month(),
+			row.ObservedOn.Time.Day(), 0, 0, 0, 0, time.UTC)
+		if !observed.Equal(today) {
+			if candidate != int(row.Tier) {
+				streak++
+			} else {
+				streak = 0
+			}
+		}
+		if streak >= rules.DwellDays {
+			tier = candidate
+			streak = 0
+		}
+	}
+	// upsert and store the same State as before, adding Signal and Source.
+```
+
+Add:
+
+```go
+func (s *Service) measure(ctx context.Context, since time.Time, signal string) (int64, error) {
+	switch signal {
+	case "api_activity":
+		return s.queries.AccessMAUApiActivity(ctx, since)
+	case "signups":
+		return s.queries.AccessMAUSignups(ctx, since)
+	default:
+		return s.queries.AccessMAUWrites(ctx, since)
+	}
+}
+```
+
+`Load` fills `Signal` and `Source` from `CurrentRules()`, and `GrantAnonymousRead` is unchanged.
+
+File `internal/service/access/dna.go`: replace the hardcoded document fields:
+
+```go
+type Enforcement struct {
+	AnonymousRead         bool `json:"anonymous_read"`
+	Registration          bool `json:"registration"`
+	GuestWrites           bool `json:"guest_writes"`
+	VoteMinLevel          bool `json:"vote_min_level"`
+	EditMinLevel          bool `json:"edit_min_level"`
+	UploadMinLevel        bool `json:"upload_min_level"`
+	APIKeyMinLevel        bool `json:"api_key_min_level"`
+	Moderation            bool `json:"moderation"`
+	GuestUploadQuarantine bool `json:"guest_upload_quarantine"`
+}
+
+var enforcement = Enforcement{
+	AnonymousRead: true, Registration: true,
+	// These are PUBLISHED, not yet ENFORCED. DNA says so.
+	GuestWrites: false, VoteMinLevel: false, EditMinLevel: false,
+	UploadMinLevel: false, APIKeyMinLevel: false, Moderation: false,
+	GuestUploadQuarantine: false,
+}
+```
+
+Add to both `document` and the public `StateView`/fingerprint: `activity_signal`, `window_days`,
+`boundaries`, `source`, `age_gate`, `enforcement`, and `tiers: Policies()`.
+`MAUDefinition` replaces the old `mauDefinition` constant.
+
+Verification:
+
+```
+$ go build ./...
+(no output)
+$ go test ./internal/service/access/ ./internal/config/ -count=1
+ok ...
+```
+
+## Phase 4 — age gate mechanism
+
+File `internal/api/routes_age.go`: import `internal/auth`; replace `ageGate`:
+
+```go
+func ageGate(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch config.GetAgeGate() {
+		case "none":
+			next(w, r)
+			return
+		case "sign_in":
+			if auth.GetCurrentUser(r.Context()) == nil {
+				http.Redirect(w, r, "/login?redirect="+url.QueryEscape(r.URL.Path),
+					http.StatusSeeOther)
+				return
+			}
+			next(w, r)
+			return
+		default: // interstitial
+			if ageConfirmed(r) {
+				next(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprint(w, `<!doctype html><title>Age confirmation</title>`+
+				`<h1>Adults only</h1><p>This catalogue contains adult material. Confirm you are of legal age.</p>`+
+				`<form method="post" action="/age-confirm"><button type="submit">I am of legal age</button></form>`)
+		}
+	}
+}
+```
+
+Add `net/url` to imports.
+
+New `internal/api/routes_age_mechanism_test.go`:
+
+```go
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stashapp/stash-box/internal/auth"
+	"github.com/stashapp/stash-box/internal/config"
+	"github.com/stashapp/stash-box/internal/models"
+)
+
+func TestAgeGateMechanisms(t *testing.T) {
+	old := *config.C
+	defer func() { *config.C = old }()
+	config.C.SessionStoreKey = "test-key"
+
+	nextCalled := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+	call := func(mech string, ctx context.Context) *httptest.ResponseRecorder {
+		config.C.AgeGate = mech
+		req := httptest.NewRequest(http.MethodGet, "/performers", nil).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		ageGate(nextCalled)(rec, req)
+		return rec
+	}
+
+	if rec := call("none", context.Background()); rec.Code != http.StatusNoContent {
+		t.Fatalf("none: status %d, want 204", rec.Code)
+	}
+	if rec := call("interstitial", context.Background()); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), "Adults only") {
+		t.Fatalf("interstitial: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := call("sign_in", context.Background()); rec.Code != http.StatusSeeOther ||
+		!strings.Contains(rec.Header().Get("Location"), "/login") {
+		t.Fatalf("sign_in anonymous: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	user := &auth.AuthUser{ID: uuid.Must(uuid.NewV4())}
+	ctx := context.WithValue(context.Background(), auth.ContextUser, user)
+	if rec := call("sign_in", ctx); rec.Code != http.StatusNoContent {
+		t.Fatalf("sign_in with user: %d, want 204", rec.Code)
+	}
+}
+```
+
+Use `github.com/gofrs/uuid` and `strings`; `auth.AuthUser` has `ID` (checked in authorization.go).
+
+## Phase 5 — update access tests and DB-backed signal tests
+
+Rewrite `internal/service/access/tiers_test.go` to use `Policies()` and `Boundaries()`:
+
+```go
+func TestCandidateTierWalksAnyNumberOfBoundaries(t *testing.T) {
+	b := []Boundary{{Up: 50, Down: 40}, {Up: 200, Down: 180}, {Up: 1000, Down: 900}}
+	cases := []struct{ cur, mau, want int }{
+		{0, 49, 0}, {0, 50, 1}, {1, 199, 1}, {1, 200, 2},
+		{2, 999, 2}, {2, 1000, 3}, {3, 901, 3}, {3, 900, 2},
+		{3, 0, 0}, // a large drop walks all the way down
+	}
+	for _, c := range cases {
+		if got := CandidateTier(c.cur, c.mau, b); got != c.want {
+			t.Errorf("CandidateTier(%d,%d)=%d, want %d", c.cur, c.mau, got, c.want)
+		}
+	}
+}
+
+func TestRegistrationClosedIsTheLastConfiguredTier(t *testing.T) {
+	old := *config.C
+	defer func() { *config.C = old }()
+	config.C.AccessTiers = defaultFourTiersForTest() // 4 rows in config test package or built here
+	currentTier.Store(2)
+	if RegistrationClosed() {
+		t.Fatal("tier 2 of 4 must not close registration")
+	}
+	currentTier.Store(3)
+	if !RegistrationClosed() {
+		t.Fatal("the last configured tier must close registration")
+	}
+	currentTier.Store(0)
+}
+```
+
+Keep an equivalent of `TestPublishedTiersAreTheEnforcedTable` but assert `enforcement` booleans
+instead: only `anonymous_read` and `registration` are true.
+
+Update `dna_test.go` to assert:
+  `fp.State.Signal == "writes"`, `fp.State.Source == "computed"`,
+  `fp.State.Boundaries` has two rows, `enforcement` is in the document string,
+  digest stable over unchanged state, and two runs with different `AgeGate` produce different digests.
+
+DB-backed `internal/api/mau_integration_test.go`: after the existing writes test, add one test per
+signal using the same user fixture helper with different planted rows:
+  api_activity — one user with `last_api_call = now()`, one with an old call and a fresh edit; expects 1 for `api_activity`.
+  signups — one created now, one created 40 days ago with a fresh edit; expects 1 for `signups`.
+Run with the duplicate-migration workaround recorded in `stash-box-integration-db`.
+
+## Phase 6 — docs and commit
+
+- Add a pointer section to `docs/SPEC.md` naming the new spec and plan.
+- Add a pointer in `docs/SPEC-access-tiers-and-instance-dna.md` §11 saying the compiled table was
+  replaced by the file-backed policy and that min levels remain unenforced but labelled.
+- Update the vault note with the three owner decisions, the enforcement honesty rule and the open items.
+- Commit repo docs + code in two commits: `docs: spec and plan for configurable access policy`,
+  then `feat(access): file-backed policy, activity signals and age mechanisms`. Commit the vault note
+  separately. Do not push.
+
+## Definition of done
+
+- [ ] `go build ./...`, `go vet` on affected packages, `gofmt -l` clean.
+- [ ] `go test ./internal/config ./internal/service/access ./internal/api -count=1` green.
+- [ ] Targeted integration tests green with the duplicate-100 workaround.
+- [ ] A config file with four tiers changes the algorithm and DNA without a rebuild.
+- [ ] `age_gate: none`, `sign_in`, `interstitial` each produce the predicted response.
+- [ ] `/dna.json` digest changes when a policy field changes and is stable when nothing does.
+- [ ] Every new config key has a non-test reader (grep count printed in the handoff).

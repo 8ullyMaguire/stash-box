@@ -2190,6 +2190,12 @@ Owner decisions, the ladder, the DNA document and the non-goals are in
 `guest.mau_limit = 500` for this site only: the gates are the 50/200 tiers, not a flat cap.
 Anonymous read stays public at every tier; only the contribution edge tightens.
 
+## Configurable access policy (adopted 2026-11-28)
+
+The first implementation fixed the ladder in code. `docs/SPEC-configurable-access-policy.md` and
+`docs/plan/configurable-access-policy.md` generalise it: a file-backed ordered tier list, named
+activity signals, operator pin/freeze controls, and an honest `enforcement` block on `/dna.json`.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
