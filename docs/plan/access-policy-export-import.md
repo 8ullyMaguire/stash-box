@@ -81,9 +81,14 @@ go test ./cmd/stash-box/ ./internal/config/ -count=1
 go test -tags=integration -p 1 -count=1 ./...
 ```
 
-Then record in `docs/SPEC-access-policy-export-import.md` and the vault note. No live deploy is
-required for an operator-only command, but run `go run ./cmd/stash-box access export` against the
-live config file over SSH and confirm no secret appears in its output before declaring done.
+## Verification run (2026-11-28)
+
+- `go test ./cmd/stash-box/ ./internal/config/ -count=1` green; full integration suite exit 0,
+  69 ok packages, no FAIL; `go vet` and `gofmt -l` clean.
+- CLI smoke on a temporary copy of the live config: export emitted only version/digest/policy keys
+  (`secret|session|database` hits: 0); dry-run printed both review blocks and left the config bytes
+  unchanged. Temporary copy deleted. No live config write, no restart.
+- Export digest from the live policy: `sha256:79b998a8…3ce4`, recorded as a drift reference only.
 
 ## Rejected alternatives
 

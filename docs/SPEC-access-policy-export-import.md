@@ -1,6 +1,8 @@
 # SPEC — access policy export and import (2026-11-28)
 
-Status: adopted, not yet implemented. Plan: `docs/plan/access-policy-export-import.md`.
+Status: **adopted and implemented** (2026-11-28), verified with a read-only run against a copy of
+the live config. No live config was changed and no redeploy was needed: this is an operator command.
+Plan: `docs/plan/access-policy-export-import.md`.
 
 ## Problem
 
