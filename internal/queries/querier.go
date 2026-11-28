@@ -289,6 +289,7 @@ type Querier interface {
 	// deleted does not count: the vote is evidence about a question that no longer
 	// exists.
 	CountIdentificationVotesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	CountImportIdentitiesBySource(ctx context.Context) ([]CountImportIdentitiesBySourceRow, error)
 	// One key's counters. The key may be gone (invite_key_id is set to NULL on delete), in which case
 	// this returns nothing while the member's own counters still hold the events.
 	CountInviteKeyEventsForKey(ctx context.Context, inviteKeyID uuid.NullUUID) ([]CountInviteKeyEventsForKeyRow, error)
@@ -1127,6 +1128,7 @@ type Querier interface {
 	FindFollowing(ctx context.Context, userID uuid.UUID) ([]FindFollowingRow, error)
 	FindImage(ctx context.Context, id uuid.UUID) (Image, error)
 	FindImageByChecksum(ctx context.Context, checksum string) (Image, error)
+	FindImageIdentity(ctx context.Context, arg FindImageIdentityParams) (uuid.UUID, error)
 	FindImageIdsByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]PerformerImage, error)
 	FindImageIdsBySceneIds(ctx context.Context, dollar_1 []uuid.UUID) ([]SceneImage, error)
 	FindImageIdsByStudioIds(ctx context.Context, dollar_1 []uuid.UUID) ([]StudioImage, error)
@@ -1140,6 +1142,9 @@ type Querier interface {
 	FindImplicationsByTagID(ctx context.Context, tagID uuid.UUID) ([]Tag, error)
 	// Direct: what implies THIS tag.
 	FindImpliedByTagID(ctx context.Context, impliedTagID uuid.UUID) ([]Tag, error)
+	// Source-qualified identity lookups for the two-source importer.
+	// Every key includes `source`: a StashDB id and a FansDB id are different things even when the strings match.
+	FindImportIdentity(ctx context.Context, arg FindImportIdentityParams) (uuid.UUID, error)
 	FindInviteKey(ctx context.Context, id uuid.UUID) (InviteKey, error)
 	FindList(ctx context.Context, id uuid.UUID) (List, error)
 	// A scene added to a list. THE LIST'S NAME IS REPORTED ONLY IF THE LIST IS PUBLISHED: the activity
@@ -2008,6 +2013,8 @@ type Querier interface {
 	// silently claimed canonicality for whatever it happened to ingest first would make the
 	// reader's destination depend on queue order.
 	InsertContentSource(ctx context.Context, arg InsertContentSourceParams) (ContentSource, error)
+	InsertImageIdentity(ctx context.Context, arg InsertImageIdentityParams) error
+	InsertImportIdentity(ctx context.Context, arg InsertImportIdentityParams) error
 	//
 	// The instance metrics (spec 16.2): every figure DERIVED from the rows the features already write.
 	//

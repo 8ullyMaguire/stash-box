@@ -527,6 +527,27 @@ type ImageTypeGroup struct {
 	Enabled     bool    `db:"enabled" json:"enabled"`
 }
 
+// Maps a source-qualified upstream id to the local row created for it by sdbimport.
+type ImportIdentity struct {
+	// The upstream endpoint host (stashdb.org or fansdb.cc), not a free-form label.
+	Source string `db:"source" json:"source"`
+	// The importer vocabulary: tag, site, studio, performer or scene.
+	Entity string `db:"entity" json:"entity"`
+	// The id the upstream API publishes for the record.
+	SourceID string `db:"source_id" json:"source_id"`
+	// The id of the local row created through this instance's service layer.
+	LocalID   uuid.UUID          `db:"local_id" json:"local_id"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+// Maps a source-qualified upstream image URL to the local image row stored for it.
+type ImportImageIdentity struct {
+	Source    string             `db:"source" json:"source"`
+	SourceUrl string             `db:"source_url" json:"source_url"`
+	ImageID   uuid.UUID          `db:"image_id" json:"image_id"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
 // Aggregation intake queue: one row per submitted URL, claimed with FOR UPDATE SKIP LOCKED. See docs/spec/feature-ingestion.md.
 type IngestQueue struct {
 	ID            uuid.UUID          `db:"id" json:"id"`
