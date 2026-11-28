@@ -134,3 +134,21 @@ redirects anonymous visitors to `/login`; a curl walk cannot see that JS-only fa
   "Recently added scenes" at `/`; a reload kept the catalogue view (signed HttpOnly cookie survives).
 - Full integration suite after the loader fix: `go test -tags=integration -p 1 -count=1 ./...`,
   exit 0, 69 `ok` packages, no FAIL lines.
+
+## Trust floors and guest identities (second deploy, 2026-11-28)
+
+- Backup `~/stash-box-deploy/backups/pre-guest-20261128T133104Z.dump`, 5,747,265 bytes.
+- Migration `148_guest_votes` added nullable `edit_votes.guest_id` and its partial unique index;
+  top row `148|f`. No user row is created for guests.
+- Binary `vcs.revision=3b8c4282` then `89ddc1c8` after the Elo nil-user fix; service restarted,
+  active, no unexpected restarts.
+- DNA enforcement is now true for `anonymous_read`, `registration`, `guest_writes`,
+  `vote_min_level`, `edit_min_level`, `upload_min_level`, `api_key_min_level`; false only for
+  `moderation` and `guest_upload_quarantine`.
+- Live probe: `POST /guest` returns 204 with a signed HttpOnly `sb_guest` cookie; anonymous
+  `searchPerformers` still returns a count; anonymous `me` remains "not authorized";
+  `/dna.json` publishes the new flags. A VOTE-gated `eloMatchup` with the guest cookie returns a
+  clean "not authorized" after the fix (it panicked before, which the live walk caught).
+- Browser walk after the second deploy: age interstitial → confirm → "Recently added scenes",
+  no login redirect, no password field.
+- Full suite after the Elo fix: exit 0, 69 ok packages, no FAIL.
