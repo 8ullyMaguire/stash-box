@@ -854,8 +854,11 @@ Implemented: `e6afb344` (file-backed config, loader fix, validation), `2dd0a035`
 three activity signals, age mechanisms, DNA enforcement block), `1092692f` (derived enforcement
 registry, reused federation `instance_id` as DNA identity). Follow-on D6–D8 (GraphQL full policy,
 `access explain`, pin reason/expiry) are implemented in the next commit; `go build ./...`, `go vet`,
-unit tests and the frontend build are green. The full integration suite was rerun clean after the
-edits settled; its result is recorded in the vault note and handoff.
+unit tests and the frontend build are green. The full integration suite
+(`go test -tags=integration -p 1 -count=1 ./...`) is green with no migration workaround. The first
+clean run exposed test pollution — the writers-only MAU test's absolute count was 89 instead of 3
+because earlier API tests leave in-window writers — and it was changed to assert the delta its own
+fixtures add.
 
 ## Definition of done
 

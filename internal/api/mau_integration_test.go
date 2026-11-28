@@ -17,6 +17,9 @@ import (
 func TestMAUCountsWritersNotReadersBotsOrOldRows(t *testing.T) {
 	ctx := context.Background()
 	db := dbtest.DB()
+	q := queries.New(db)
+	base, err := q.AccessMAUWrites(ctx, time.Now().UTC().AddDate(0, 0, -30))
+	require.NoError(t, err)
 
 	newUser := func(name string, bot bool) uuid.UUID {
 		id := uuid.Must(uuid.NewV4())
@@ -41,7 +44,7 @@ func TestMAUCountsWritersNotReadersBotsOrOldRows(t *testing.T) {
 
 	editID := uuid.Must(uuid.NewV4())
 	insertEdit := func(id, userID uuid.UUID, at time.Time) {
-		_, err := db.Exec(ctx, `INSERT INTO edits
+		_, err = db.Exec(ctx, `INSERT INTO edits
 			(id, user_id, operation, target_type, status, created_at, updated_at)
 			VALUES ($1, $2, 'UPDATE', 'performer', 'PENDING', $3, $3)`,
 			id, userID, at)
@@ -51,17 +54,17 @@ func TestMAUCountsWritersNotReadersBotsOrOldRows(t *testing.T) {
 	insertEdit(uuid.Must(uuid.NewV4()), bot, time.Now().UTC())
 	insertEdit(uuid.Must(uuid.NewV4()), old, time.Now().UTC().AddDate(0, 0, -40))
 
-	_, err := db.Exec(ctx, `INSERT INTO edit_votes (edit_id, user_id, created_at, vote)
+	_, err = db.Exec(ctx, `INSERT INTO edit_votes (edit_id, user_id, created_at, vote)
 		VALUES ($1, $2, now(), 'ACCEPT')`, editID, writer2)
 	require.NoError(t, err)
 	_, err = db.Exec(ctx, `INSERT INTO trust_events (user_id, kind, delta, created_at)
 		VALUES ($1, 'edit_approved', 1, now())`, writer3)
 	require.NoError(t, err)
 
-	got, err := queries.New(db).AccessMAUWrites(ctx, time.Now().UTC().AddDate(0, 0, -30))
+	got, err := q.AccessMAUWrites(ctx, time.Now().UTC().AddDate(0, 0, -30))
 	require.NoError(t, err)
-	require.Equal(t, int64(3), got,
-		"three writers in-window; the reader, bot and out-of-window writer are excluded")
+	require.Equal(t, base+3, got,
+		"exactly three new writers in-window; the reader, bot and out-of-window writer are excluded")
 }
 
 func TestMAUSignalVariantsCountTheirOwnDefinition(t *testing.T) {
