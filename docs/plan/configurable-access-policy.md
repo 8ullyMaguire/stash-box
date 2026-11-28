@@ -815,9 +815,12 @@ if len(os.Args) > 2 && os.Args[1] == "access" && os.Args[2] == "explain" {
 ```
 
 New `cmd/stash-box/access_explain.go`: a private flag set with `--config_file` and `--mau`.
-Call `initConfig(&path)` (existing), then print `instance_id`, signal, window, boundaries, current
-tier and `CandidateTier(current, mau, Boundaries())` when `--mau` is supplied, plus the registry
-snapshot. It must NOT open the DB and must NOT mutate tier state.
+Load the config READ-ONLY (`viper.SetConfigFile` + `viper.ReadInConfig` + `config.Initialize()`);
+never call `config.InitializeDefaults()`, which ends in `viper.WriteConfig()` and would rewrite the
+live config. Then print `instance_id`, signal, window, boundaries, current tier and
+`CandidateTier(current, mau, Boundaries())` when `--mau` is supplied, plus the registry snapshot.
+It must NOT open the DB and must NOT mutate tier state or the config file. A test asserts the config
+file's mtime is unchanged.
 Test `cmd/stash-box/access_explain_test.go` calls the formatting helper with a synthetic state and
 asserts the exact lines for a four-tier policy, including the dry-run tier.
 Verify: `go run ./cmd/stash-box access explain --config_file /nonexistent.yml --mau 250` prints
@@ -859,6 +862,15 @@ unit tests and the frontend build are green. The full integration suite
 clean run exposed test pollution — the writers-only MAU test's absolute count was 89 instead of 3
 because earlier API tests leave in-window writers — and it was changed to assert the delta its own
 fixtures add.
+
+Deploy-prep defects fixed before shipping:
+- `Initialize()` cleared the compiled ladder and left it empty when the file omitted `access_tiers`;
+  a fresh deployment would have computed zero tiers. It now snapshots the compiled defaults and
+  restores them when the file supplies no list (`TestInitializeKeepsCompiledLadderWhenFileOmitsIt`).
+- The first `access explain` called the server's `initConfig`, whose `InitializeDefaults()` ends in
+  `viper.WriteConfig()`; a read-only diagnostic rewrote its input file. It now loads with
+  `viper.ReadInConfig` + `config.Initialize` + `ValidateAccess` only, and a test proves the file's
+  mtime is unchanged.
 
 ## Definition of done
 

@@ -803,8 +803,20 @@ func InitializeDefaults() error {
 // configured list REPLACES the compiled defaults rather than overwriting the
 // first N rows of the default slice in place.
 func Initialize() error {
+	// Keep the compiled ladder as a fallback. Viper.Unmarshal leaves a nil slice
+	// untouched when the file has no access_tiers key, so clearing it without a
+	// snapshot would make a fresh deployment compute zero tiers -- and every
+	// boundary lookup would silently fail. An explicitly empty list is still
+	// refused by ValidateAccess.
+	defaults := C.AccessTiers
 	C.AccessTiers = nil
-	return viper.Unmarshal(&C)
+	if err := viper.Unmarshal(&C); err != nil {
+		return err
+	}
+	if len(C.AccessTiers) == 0 {
+		C.AccessTiers = defaults
+	}
+	return nil
 }
 
 // SetEmailSettingsForTest overrides the SMTP connection settings for the

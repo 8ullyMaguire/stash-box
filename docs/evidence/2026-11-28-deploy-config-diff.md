@@ -78,9 +78,9 @@ go build -o /tmp/stash-box-new ./cmd/stash-box
 /tmp/stash-box-new access explain --config_file ~/stash-box-deploy/config/stash-box-config.yml --mau 250
 ```
 
-`access explain` opens no database and is the cheapest pre-deploy proof that the config loads and
-the ladder computes. Expected lines include `public_access` is not printed but `tier_source:
-computed`, `boundaries: 50/40, 200/180`, and `dry_run_mau: 250` → `candidate_tier: 2 (trusted)`.
+`access explain` opens no database, validates the file without writing it, and is the cheapest
+pre-deploy proof that the config loads and the ladder computes. Omitting `access_tiers` is safe:
+the compiled ladder is used. Expected lines include `tier_source: computed`, `boundaries: 50/40, 200/180`, and `dry_run_mau: 250` → `candidate_tier: 2 (trusted)`.
 
 ## Required before the binary can start
 

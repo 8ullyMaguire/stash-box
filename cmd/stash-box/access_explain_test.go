@@ -2,12 +2,45 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/service/access"
 )
+
+func TestAccessExplainDoesNotRewriteTheConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "explain.yml")
+	body := "instance_id: read-only-id\nage_gate: none\n"
+	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make a rewrite detectable even on filesystems with coarse mtime resolution.
+	if err := os.Chtimes(path, time.Unix(1000000000, 0), time.Unix(1000000000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := initAccessExplainConfig(path); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(time.Unix(1000000000, 0)) {
+		t.Fatalf("explain rewrote the config: mtime %v, was %v", after.ModTime(), before.ModTime())
+	}
+	if config.GetInstanceID() != "read-only-id" {
+		t.Fatalf("config did not load: instance_id = %q", config.GetInstanceID())
+	}
+}
 
 func TestAccessExplainDryRunUsesCandidateTier(t *testing.T) {
 	old := *config.C

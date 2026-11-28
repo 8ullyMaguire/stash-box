@@ -49,6 +49,24 @@ access_tiers:
 	}
 }
 
+func TestInitializeKeepsCompiledLadderWhenFileOmitsIt(t *testing.T) {
+	old := *C
+	oldTiers := append([]AccessTierConfig(nil), C.AccessTiers...)
+	defer func() { *C = old; C.AccessTiers = oldTiers; viper.Reset() }()
+	viper.Reset()
+	viper.SetConfigType("yaml")
+	if err := viper.ReadConfig(strings.NewReader("age_gate: none\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	got := GetAccessTiers()
+	if len(got) != len(oldTiers) || got[0].Name != "open" {
+		t.Fatalf("compiled ladder was lost: %+v", got)
+	}
+}
+
 func TestInstanceIDIsFileBacked(t *testing.T) {
 	old := *C
 	defer func() { *C = old }()

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/viper"
+
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/gates"
 	"github.com/stashapp/stash-box/internal/service/access"
@@ -32,7 +34,10 @@ func runAccessExplain(args []string) {
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
 	}
-	initConfig(configPath)
+	if err := initAccessExplainConfig(*configPath); err != nil {
+		fmt.Fprintf(os.Stderr, "access explain: %v\n", err)
+		os.Exit(1)
+	}
 
 	in := explainInput{
 		InstanceID:  config.GetInstanceID(),
@@ -45,6 +50,27 @@ func runAccessExplain(args []string) {
 		fmt.Fprintf(os.Stderr, "access explain: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// initAccessExplainConfig reads the operator's file without ever writing it.
+// The server's initConfig ends in config.InitializeDefaults(), whose last act is
+// viper.WriteConfig(); using it here would silently rewrite the live config as a
+// side effect of a read-only diagnostic.
+func initAccessExplainConfig(path string) error {
+	viper.Reset()
+	if path != "" {
+		viper.SetConfigFile(path)
+	} else {
+		viper.SetConfigName(config.GetConfigName())
+		viper.AddConfigPath(".")
+	}
+	if err := viper.ReadInConfig(); err != nil {
+		return err
+	}
+	if err := config.Initialize(); err != nil {
+		return err
+	}
+	return config.ValidateAccess()
 }
 
 func writeAccessExplain(w io.Writer, in explainInput) error {
