@@ -1498,11 +1498,14 @@ type ComplexityRoot struct {
 	}
 
 	StashBoxConfig struct {
+		AccessTier                 func(childComplexity int) int
 		EditUpdateLimit            func(childComplexity int) int
 		EnableGenitalAttributes    func(childComplexity int) int
 		GuidelinesURL              func(childComplexity int) int
 		HostURL                    func(childComplexity int) int
+		Mau                        func(childComplexity int) int
 		MinDestructiveVotingPeriod func(childComplexity int) int
+		PublicAccess               func(childComplexity int) int
 		RequireActivation          func(childComplexity int) int
 		RequireInvite              func(childComplexity int) int
 		RequireSceneDraft          func(childComplexity int) int
@@ -9458,6 +9461,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Snapshot.Timestamp(childComplexity), true
 
+	case "StashBoxConfig.access_tier":
+		if e.ComplexityRoot.StashBoxConfig.AccessTier == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StashBoxConfig.AccessTier(childComplexity), true
 	case "StashBoxConfig.edit_update_limit":
 		if e.ComplexityRoot.StashBoxConfig.EditUpdateLimit == nil {
 			break
@@ -9482,12 +9491,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StashBoxConfig.HostURL(childComplexity), true
+	case "StashBoxConfig.mau":
+		if e.ComplexityRoot.StashBoxConfig.Mau == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StashBoxConfig.Mau(childComplexity), true
 	case "StashBoxConfig.min_destructive_voting_period":
 		if e.ComplexityRoot.StashBoxConfig.MinDestructiveVotingPeriod == nil {
 			break
 		}
 
 		return e.ComplexityRoot.StashBoxConfig.MinDestructiveVotingPeriod(childComplexity), true
+	case "StashBoxConfig.public_access":
+		if e.ComplexityRoot.StashBoxConfig.PublicAccess == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StashBoxConfig.PublicAccess(childComplexity), true
 	case "StashBoxConfig.require_activation":
 		if e.ComplexityRoot.StashBoxConfig.RequireActivation == nil {
 			break
@@ -11374,6 +11395,9 @@ extend type Query {
   edit_update_limit: Int!
   require_tag_role: Boolean!
   enable_genital_attributes: Boolean!
+  public_access: Boolean!
+  access_tier: String!
+  mau: Int!
 }
 `, BuiltIn: false},
 	{Name: "../../graphql/schema/types/content.graphql", Input: `"""
@@ -20093,6 +20117,12 @@ func (ec *executionContext) childFields_StashBoxConfig(ctx context.Context, fiel
 		return ec.fieldContext_StashBoxConfig_require_tag_role(ctx, field)
 	case "enable_genital_attributes":
 		return ec.fieldContext_StashBoxConfig_enable_genital_attributes(ctx, field)
+	case "public_access":
+		return ec.fieldContext_StashBoxConfig_public_access(ctx, field)
+	case "access_tier":
+		return ec.fieldContext_StashBoxConfig_access_tier(ctx, field)
+	case "mau":
+		return ec.fieldContext_StashBoxConfig_mau(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StashBoxConfig", field.Name)
 }
@@ -57537,6 +57567,75 @@ func (ec *executionContext) fieldContext_StashBoxConfig_enable_genital_attribute
 	return graphql.NewScalarFieldContext("StashBoxConfig", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _StashBoxConfig_public_access(ctx context.Context, field graphql.CollectedField, obj *StashBoxConfig) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StashBoxConfig_public_access(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PublicAccess, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StashBoxConfig_public_access(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StashBoxConfig", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _StashBoxConfig_access_tier(ctx context.Context, field graphql.CollectedField, obj *StashBoxConfig) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StashBoxConfig_access_tier(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AccessTier, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StashBoxConfig_access_tier(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StashBoxConfig", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _StashBoxConfig_mau(ctx context.Context, field graphql.CollectedField, obj *StashBoxConfig) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StashBoxConfig_mau(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Mau, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StashBoxConfig_mau(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StashBoxConfig", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
 func (ec *executionContext) _Streak_currentStreak(ctx context.Context, field graphql.CollectedField, obj *Streak) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -88154,6 +88253,21 @@ func (ec *executionContext) _StashBoxConfig(ctx context.Context, sel ast.Selecti
 			}
 		case "enable_genital_attributes":
 			out.Values[i] = ec._StashBoxConfig_enable_genital_attributes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "public_access":
+			out.Values[i] = ec._StashBoxConfig_public_access(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "access_tier":
+			out.Values[i] = ec._StashBoxConfig_access_tier(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mau":
+			out.Values[i] = ec._StashBoxConfig_mau(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

@@ -58,12 +58,15 @@ const Main: FC<Props> = ({ children }) => {
   const unreadCounts = unreadNotifications?.getUnreadNotificationCount;
   const notificationCount = unreadCounts?.total || null;
   const hasUrgent = (unreadCounts?.urgent ?? 0) > 0;
-  const { data: configData } = useConfig();
+  const { data: configData, loading: configLoading } = useConfig();
+  // A guest must not be redirected while the config query is still in flight:
+  // otherwise a cold load bounces to /login even when public_access is on.
+  const publicAccess = configData?.getConfig.public_access ?? false;
 
   const guidelinesURL = configData?.getConfig.guidelines_url;
 
   useEffect(() => {
-    if (loading || user) return;
+    if (loading || configLoading || user || publicAccess) return;
 
     if (
       location.pathname !== ROUTE_ACTIVATE &&
@@ -78,7 +81,7 @@ const Main: FC<Props> = ({ children }) => {
           : `?redirect=${encodeURIComponent(location.pathname)}`;
       navigate(`${ROUTE_LOGIN}${redirect}`);
     }
-  }, [loading, user, location, navigate]);
+  }, [loading, configLoading, user, publicAccess, location, navigate]);
 
   const contextValue = useMemo(
     () => ({

@@ -6,6 +6,7 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service"
+	"github.com/stashapp/stash-box/internal/service/access"
 )
 
 type Resolver struct {
@@ -188,5 +189,8 @@ func (r *queryResolver) GetConfig(ctx context.Context) (*models.StashBoxConfig, 
 		EditUpdateLimit:            config.GetEditUpdateLimit(),
 		RequireTagRole:             config.GetRequireTagRole(),
 		EnableGenitalAttributes:    config.GetEnableGenitalAttributes(),
+		PublicAccess:               config.GetPublicAccess(),
+		AccessTier:                 access.TierName(access.Current()),
+		Mau:                        int(access.CurrentState().MAU),
 	}, nil
 }

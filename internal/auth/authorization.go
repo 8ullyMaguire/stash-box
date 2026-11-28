@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/gofrs/uuid"
+
+	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -33,12 +35,21 @@ func IsRole(ctx context.Context, requiredRole models.RoleEnum) bool {
 	var roles []models.RoleEnum
 
 	roleCtxVal := ctx.Value(ContextRoles)
-	if roleCtxVal != nil {
+	requestContext := roleCtxVal != nil
+	if requestContext {
 		roles = roleCtxVal.([]models.RoleEnum)
 	} else if user := GetCurrentUser(ctx); user != nil {
 		if _, cachedRoles, ok := CacheGet(user.ID); ok {
 			roles = cachedRoles
 		}
+	}
+
+	// An anonymous HTTP request has no user and an empty role set. With public_access
+	// it receives exactly READ. A background context has no ContextRoles value and
+	// therefore never gets a grant: internal callers must not inherit a user's rights.
+	if requestContext && GetCurrentUser(ctx) == nil &&
+		config.GetPublicAccess() && requiredRole == models.RoleEnumRead {
+		return true
 	}
 
 	valid := false

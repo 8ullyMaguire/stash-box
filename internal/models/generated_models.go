@@ -2678,6 +2678,9 @@ type StashBoxConfig struct {
 	EditUpdateLimit            int    `json:"edit_update_limit"`
 	RequireTagRole             bool   `json:"require_tag_role"`
 	EnableGenitalAttributes    bool   `json:"enable_genital_attributes"`
+	PublicAccess               bool   `json:"public_access"`
+	AccessTier                 string `json:"access_tier"`
+	Mau                        int    `json:"mau"`
 }
 
 type Streak struct {

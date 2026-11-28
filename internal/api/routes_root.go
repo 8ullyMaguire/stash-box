@@ -30,6 +30,9 @@ func (rr rootRoutes) Routes(fac service.Factory) chi.Router {
 	// session handlers
 	r.Post("/login", handleLogin(fac))
 	r.HandleFunc("/logout", handleLogout)
+	// The age confirmation must be reachable without a cookie and is registered before
+	// the catch-all, which would otherwise serve it an HTML shell.
+	r.Post("/age-confirm", confirmAge)
 
 	r.Mount("/images", imageRoutes{
 		fac: fac,
@@ -76,8 +79,9 @@ func (rr rootRoutes) Routes(fac service.Factory) chi.Router {
 	r.HandleFunc("/favicon.ico", rr.assets)
 	r.HandleFunc("/manifest.json", rr.assets)
 
-	// Serve the web app
-	r.HandleFunc("/*", rr.app)
+	// Serve the web app. The age gate covers the browser surface only; GraphQL and
+	// /dna.json are addressed to machines and remain available without a cookie.
+	r.HandleFunc("/*", ageGate(rr.app))
 
 	return r
 }
