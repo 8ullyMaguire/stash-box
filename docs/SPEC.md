@@ -2209,6 +2209,12 @@ trust minimums and give guest writes a caller: one per-request trust level, enfo
 votes out of edit tallies until activation re-parents them to a real account, with a schema-driven
 completeness check and no trust credit. GS-5 juries are dismissed altogether in this decision.
 
+## Access policy export and import (adopted 2026-11-28)
+
+`docs/SPEC-access-policy-export-import.md` and `docs/plan/access-policy-export-import.md` add a
+versioned, digest-bearing policy document plus read-only dry-run and backup-first apply, so the
+effective policy can be reviewed in git and restored without hand-copying secret-bearing config.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
