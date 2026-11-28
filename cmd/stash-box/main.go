@@ -26,6 +26,14 @@ func main() {
 		runAccessExplain(os.Args[3:])
 		return
 	}
+	if len(os.Args) > 2 && os.Args[1] == "access" && os.Args[2] == "export" {
+		runAccessExport(os.Args[3:])
+		return
+	}
+	if len(os.Args) > 2 && os.Args[1] == "access" && os.Args[2] == "import" {
+		runAccessImport(os.Args[3:])
+		return
+	}
 
 	// Initialize flags
 	pflag.IP("host", net.IPv4(0, 0, 0, 0), "ip address for the host")

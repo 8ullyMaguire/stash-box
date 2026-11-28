@@ -14,30 +14,30 @@ import (
 )
 
 type AccessConfig struct {
-	Enabled          bool   `mapstructure:"enabled"`
-	ForcedTier       int    `mapstructure:"forced_tier"`
-	ForcedTierReason string `mapstructure:"forced_tier_reason"`
-	ForcedTierUntil  string `mapstructure:"forced_tier_until"` // RFC3339
-	ActivitySignal   string `mapstructure:"activity_signal"`
-	WindowDays       int    `mapstructure:"window_days"`
-	DwellDays        int    `mapstructure:"dwell_days"`
+	Enabled          bool   `mapstructure:"enabled" yaml:"enabled" json:"enabled"`
+	ForcedTier       int    `mapstructure:"forced_tier" yaml:"forced_tier" json:"forced_tier"`
+	ForcedTierReason string `mapstructure:"forced_tier_reason" yaml:"forced_tier_reason" json:"forced_tier_reason"`
+	ForcedTierUntil  string `mapstructure:"forced_tier_until" yaml:"forced_tier_until" json:"forced_tier_until"`
+	ActivitySignal   string `mapstructure:"activity_signal" yaml:"activity_signal" json:"activity_signal"`
+	WindowDays       int    `mapstructure:"window_days" yaml:"window_days" json:"window_days"`
+	DwellDays        int    `mapstructure:"dwell_days" yaml:"dwell_days" json:"dwell_days"`
 }
 
 // AccessTierConfig is one row of the ladder. The JSON tags make this the exact
 // shape /dna.json publishes; there is no second policy struct in the access package.
 type AccessTierConfig struct {
-	Name                  string `json:"name" mapstructure:"name"`
-	UpAt                  int    `json:"up_at" mapstructure:"up_at"`
-	DownAt                int    `json:"down_at" mapstructure:"down_at"`
-	AnonymousRead         bool   `json:"anonymous_read" mapstructure:"anonymous_read"`
-	Registration          string `json:"registration" mapstructure:"registration"`
-	GuestWrites           bool   `json:"guest_writes" mapstructure:"guest_writes"`
-	VoteMinLevel          int    `json:"vote_min_level" mapstructure:"vote_min_level"`
-	EditMinLevel          int    `json:"edit_min_level" mapstructure:"edit_min_level"`
-	UploadMinLevel        int    `json:"upload_min_level" mapstructure:"upload_min_level"`
-	APIKeyMinLevel        int    `json:"api_key_min_level" mapstructure:"api_key_min_level"`
-	Moderation            string `json:"moderation" mapstructure:"moderation"`
-	GuestUploadQuarantine bool   `json:"guest_upload_quarantine" mapstructure:"guest_upload_quarantine"`
+	Name                  string `json:"name" mapstructure:"name" yaml:"name"`
+	UpAt                  int    `json:"up_at" mapstructure:"up_at" yaml:"up_at"`
+	DownAt                int    `json:"down_at" mapstructure:"down_at" yaml:"down_at"`
+	AnonymousRead         bool   `json:"anonymous_read" mapstructure:"anonymous_read" yaml:"anonymous_read"`
+	Registration          string `json:"registration" mapstructure:"registration" yaml:"registration"`
+	GuestWrites           bool   `json:"guest_writes" mapstructure:"guest_writes" yaml:"guest_writes"`
+	VoteMinLevel          int    `json:"vote_min_level" mapstructure:"vote_min_level" yaml:"vote_min_level"`
+	EditMinLevel          int    `json:"edit_min_level" mapstructure:"edit_min_level" yaml:"edit_min_level"`
+	UploadMinLevel        int    `json:"upload_min_level" mapstructure:"upload_min_level" yaml:"upload_min_level"`
+	APIKeyMinLevel        int    `json:"api_key_min_level" mapstructure:"api_key_min_level" yaml:"api_key_min_level"`
+	Moderation            string `json:"moderation" mapstructure:"moderation" yaml:"moderation"`
+	GuestUploadQuarantine bool   `json:"guest_upload_quarantine" mapstructure:"guest_upload_quarantine" yaml:"guest_upload_quarantine"`
 }
 
 type S3Config struct {
@@ -1193,23 +1193,27 @@ func GetSimilarVectorDimensions() int {
 // the key, because a silent fallback to a compiled default is how a typo becomes
 // a posture nobody chose.
 func ValidateAccess() error {
+	return validateAccess(C, viper.AllKeys())
+}
+
+func validateAccess(c *config, keys []string) error {
 	allowed := map[string]bool{
 		"access.enabled": true, "access.forced_tier": true,
 		"access.forced_tier_reason": true, "access.forced_tier_until": true,
 		"access.activity_signal": true, "access.window_days": true, "access.dwell_days": true,
 	}
-	for _, key := range viper.AllKeys() {
+	for _, key := range keys {
 		key = strings.ToLower(key)
 		if strings.HasPrefix(key, "access.") && !allowed[key] {
 			return fmt.Errorf("unknown config key %q; access has no such setting", key)
 		}
 	}
-	if len(C.AccessTiers) == 0 || len(C.AccessTiers) > 16 {
-		return fmt.Errorf("access_tiers must have 1..16 rows, got %d", len(C.AccessTiers))
+	if len(c.AccessTiers) == 0 || len(c.AccessTiers) > 16 {
+		return fmt.Errorf("access_tiers must have 1..16 rows, got %d", len(c.AccessTiers))
 	}
 	seen := map[string]bool{}
 	prev := 0
-	for i, tier := range C.AccessTiers {
+	for i, tier := range c.AccessTiers {
 		if tier.Name == "" || seen[tier.Name] {
 			return fmt.Errorf("access_tiers[%d].name must be non-empty and unique: %q", i, tier.Name)
 		}
@@ -1243,15 +1247,15 @@ func ValidateAccess() error {
 			}
 		}
 	}
-	a := C.Access
+	a := c.Access
 	if a.WindowDays <= 0 {
 		return fmt.Errorf("access.window_days must be > 0, got %d", a.WindowDays)
 	}
 	if a.DwellDays <= 0 {
 		return fmt.Errorf("access.dwell_days must be > 0, got %d", a.DwellDays)
 	}
-	if a.ForcedTier < -1 || a.ForcedTier >= len(C.AccessTiers) {
-		return fmt.Errorf("access.forced_tier = %d; want -1 or 0..%d", a.ForcedTier, len(C.AccessTiers)-1)
+	if a.ForcedTier < -1 || a.ForcedTier >= len(c.AccessTiers) {
+		return fmt.Errorf("access.forced_tier = %d; want -1 or 0..%d", a.ForcedTier, len(c.AccessTiers)-1)
 	}
 	if a.ForcedTier >= 0 && strings.TrimSpace(a.ForcedTierReason) == "" {
 		return fmt.Errorf("access.forced_tier >= 0 requires access.forced_tier_reason")
@@ -1266,10 +1270,10 @@ func ValidateAccess() error {
 	default:
 		return fmt.Errorf("access.activity_signal = %q; want writes|api_activity|signups", a.ActivitySignal)
 	}
-	switch C.AgeGate {
+	switch c.AgeGate {
 	case "interstitial", "sign_in", "none":
 	default:
-		return fmt.Errorf("age_gate = %q; want interstitial|sign_in|none", C.AgeGate)
+		return fmt.Errorf("age_gate = %q; want interstitial|sign_in|none", c.AgeGate)
 	}
 	return nil
 }
