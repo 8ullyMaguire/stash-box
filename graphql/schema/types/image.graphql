@@ -19,6 +19,11 @@ type Image {
   categorized_by: User
   """The uncropped image this was cropped from, if one was retained."""
   originalImage: Image
+  """Edits which added or removed this image, newest first."""
+  edits: [Edit!]
+  performers: [Performer!]!
+  scenes: [Scene!]!
+  studios: [Studio!]!
 }
 
 input ImageCreateInput {

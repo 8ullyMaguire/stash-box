@@ -972,3 +972,41 @@ func equalStringPtr(a, b *string) bool {
 	}
 	return *a == *b
 }
+
+func (s *Image) FindEdits(ctx context.Context, imageID uuid.UUID) ([]models.Edit, error) {
+	rows, err := s.queries.FindEditsByImageID(ctx, imageID)
+	if err != nil {
+		return nil, err
+	}
+	return converter.EditsToModels(rows), nil
+}
+
+func (s *Image) LoadPerformerIds(ctx context.Context, ids []uuid.UUID) ([][]uuid.UUID, []error) {
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.PerformerImage, error) {
+			return s.queries.FindPerformerIdsByImageIds(ctx, ids)
+		},
+		func(attachment queries.PerformerImage) uuid.UUID { return attachment.ImageID },
+		func(attachment queries.PerformerImage) uuid.UUID { return attachment.PerformerID },
+	)
+}
+
+func (s *Image) LoadSceneIds(ctx context.Context, ids []uuid.UUID) ([][]uuid.UUID, []error) {
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.SceneImage, error) {
+			return s.queries.FindSceneIdsByImageIds(ctx, ids)
+		},
+		func(attachment queries.SceneImage) uuid.UUID { return attachment.ImageID },
+		func(attachment queries.SceneImage) uuid.UUID { return attachment.SceneID },
+	)
+}
+
+func (s *Image) LoadStudioIds(ctx context.Context, ids []uuid.UUID) ([][]uuid.UUID, []error) {
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.StudioImage, error) {
+			return s.queries.FindStudioIdsByImageIds(ctx, ids)
+		},
+		func(attachment queries.StudioImage) uuid.UUID { return attachment.ImageID },
+		func(attachment queries.StudioImage) uuid.UUID { return attachment.StudioID },
+	)
+}

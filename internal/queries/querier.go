@@ -1088,6 +1088,7 @@ type Querier interface {
 	FindDraftsByUser(ctx context.Context, userID uuid.UUID) ([]Draft, error)
 	FindEdit(ctx context.Context, id uuid.UUID) (Edit, error)
 	FindEditComment(ctx context.Context, id uuid.UUID) (EditComment, error)
+	FindEditsByImageID(ctx context.Context, dollar_1 uuid.UUID) ([]Edit, error)
 	FindExistingPerformers(ctx context.Context, arg FindExistingPerformersParams) ([]Performer, error)
 	FindExistingScenes(ctx context.Context, arg FindExistingScenesParams) ([]Scene, error)
 	// THE FEED IS THREE QUERIES, ONE PER KIND OF ACTIVITY, MERGED IN GO.
@@ -1206,6 +1207,7 @@ type Querier interface {
 	FindPerformerByName(ctx context.Context, upper interface{}) (Performer, error)
 	// Check favorite status for multiple performers for a specific user
 	FindPerformerFavoritesByIds(ctx context.Context, arg FindPerformerFavoritesByIdsParams) ([]FindPerformerFavoritesByIdsRow, error)
+	FindPerformerIdsByImageIds(ctx context.Context, dollar_1 []uuid.UUID) ([]PerformerImage, error)
 	// Get piercings for multiple performers
 	FindPerformerPiercingsByIds(ctx context.Context, performerIds []uuid.UUID) ([]PerformerPiercing, error)
 	// Get tattoos for multiple performers
@@ -1276,6 +1278,7 @@ type Querier interface {
 	// scene has no duration" -- two different errors with two different fixes, and the
 	// distinction is worth a row.
 	FindSceneDuration(ctx context.Context, id uuid.UUID) (*int, error)
+	FindSceneIdsByImageIds(ctx context.Context, dollar_1 []uuid.UUID) ([]SceneImage, error)
 	// The scene page's source list: membership from scene_urls, health from
 	// content_sources, joined by the view migration 108 creates.
 	//
@@ -1478,6 +1481,7 @@ type Querier interface {
 	FindStudioByName(ctx context.Context, upper interface{}) (Studio, error)
 	// Check favorite status for multiple studios for a specific user
 	FindStudioFavoritesByIds(ctx context.Context, arg FindStudioFavoritesByIdsParams) ([]FindStudioFavoritesByIdsRow, error)
+	FindStudioIdsByImageIds(ctx context.Context, dollar_1 []uuid.UUID) ([]StudioImage, error)
 	// Get URLs for multiple studios
 	FindStudioUrlsByIds(ctx context.Context, studioIds []uuid.UUID) ([]StudioUrl, error)
 	FindStudioWithRedirect(ctx context.Context, id uuid.UUID) (Studio, error)

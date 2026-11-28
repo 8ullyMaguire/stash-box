@@ -181,3 +181,25 @@ WHERE performer_images.performer_id = ANY($1::UUID[]);
 SELECT studio_images.studio_id, studio_images.image_id
 FROM studio_images
 WHERE studio_images.studio_id = ANY($1::UUID[]);
+
+-- name: FindEditsByImageID :many
+SELECT edits.*
+FROM edits
+WHERE (edits.data#>'{new_data,added_images}') @> to_jsonb(ARRAY[$1::uuid])
+   OR (edits.data#>'{new_data,removed_images}') @> to_jsonb(ARRAY[$1::uuid])
+ORDER BY edits.created_at DESC, edits.id DESC;
+
+-- name: FindPerformerIdsByImageIds :many
+SELECT * FROM performer_images
+WHERE image_id = ANY($1::UUID[])
+ORDER BY performer_id;
+
+-- name: FindSceneIdsByImageIds :many
+SELECT * FROM scene_images
+WHERE image_id = ANY($1::UUID[])
+ORDER BY scene_id;
+
+-- name: FindStudioIdsByImageIds :many
+SELECT * FROM studio_images
+WHERE image_id = ANY($1::UUID[])
+ORDER BY studio_id;
