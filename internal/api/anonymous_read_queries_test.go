@@ -6,11 +6,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/gofrs/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stashapp/stash-box/internal/api"
 	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
+	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -69,4 +71,19 @@ func TestAnonymousListQueriesDoNotDereferenceAUser(t *testing.T) {
 		require.NoError(t, err)
 	}()
 	assert.Nil(t, editsPanic, "edit query panicked with no user")
+}
+
+func TestAnonymousFavoriteLoaderDoesNotDereferenceAUser(t *testing.T) {
+	f := dbtest.Factory()
+	r := api.NewResolver(*f)
+	ctx := context.Background()
+	ctx = context.WithValue(ctx, dataloader.GetLoadersKey(), dataloader.GetLoaders(ctx, *f))
+
+	var loaderPanic any
+	func() {
+		defer func() { loaderPanic = recover() }()
+		_, err := r.Performer().IsFavorite(ctx, &models.Performer{ID: uuid.Must(uuid.NewV4())})
+		require.NoError(t, err)
+	}()
+	assert.Nil(t, loaderPanic, "favorite loader panicked with no user")
 }

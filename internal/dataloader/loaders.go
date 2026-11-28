@@ -104,15 +104,13 @@ func GetLoadersKey() contextKey {
 	return loadersKey
 }
 func GetLoaders(ctx context.Context, fac service.Factory) *Loaders {
-	currentUser := auth.GetCurrentUser(ctx)
-
 	return &Loaders{
 		SceneFingerprintsByID: FingerprintsLoader{
 			maxBatch: 100,
 			wait:     1 * time.Millisecond,
 			fetch: func(ids []uuid.UUID) ([][]models.Fingerprint, []error) {
 				s := fac.Scene()
-				return s.LoadFingerprints(ctx, currentUser.ID, ids, false)
+				return s.LoadFingerprints(ctx, auth.CurrentUserID(ctx), ids, false)
 			},
 		},
 		SubmittedSceneFingerprintsByID: FingerprintsLoader{
@@ -120,7 +118,7 @@ func GetLoaders(ctx context.Context, fac service.Factory) *Loaders {
 			wait:     1 * time.Millisecond,
 			fetch: func(ids []uuid.UUID) ([][]models.Fingerprint, []error) {
 				s := fac.Scene()
-				return s.LoadFingerprints(ctx, currentUser.ID, ids, true)
+				return s.LoadFingerprints(ctx, auth.CurrentUserID(ctx), ids, true)
 			},
 		},
 		PerformerByID: PerformerLoader{
@@ -157,7 +155,7 @@ func GetLoaders(ctx context.Context, fac service.Factory) *Loaders {
 		},
 		ImageTypeVocabulary: &VocabularyMemo{
 			load: func() (*imagetype.Vocabulary, error) {
-				return fac.ImageType().VocabularyFor(ctx, currentUser.ID)
+				return fac.ImageType().VocabularyFor(ctx, auth.CurrentUserID(ctx))
 			},
 		},
 		PerformerMergeIDsByID: UUIDsLoader{
@@ -449,7 +447,7 @@ func GetLoaders(ctx context.Context, fac service.Factory) *Loaders {
 			wait:     1 * time.Millisecond,
 			fetch: func(ids []uuid.UUID) ([]bool, []error) {
 				s := fac.Performer()
-				return s.LoadIsFavorite(ctx, currentUser.ID, ids)
+				return s.LoadIsFavorite(ctx, auth.CurrentUserID(ctx), ids)
 			},
 		},
 		PerformerSceneCountByID: IntsLoader{
@@ -465,7 +463,7 @@ func GetLoaders(ctx context.Context, fac service.Factory) *Loaders {
 			wait:     1 * time.Millisecond,
 			fetch: func(ids []uuid.UUID) ([]bool, []error) {
 				s := fac.Studio()
-				return s.LoadIsFavorite(ctx, currentUser.ID, ids)
+				return s.LoadIsFavorite(ctx, auth.CurrentUserID(ctx), ids)
 			},
 		},
 		StudioAliasesByID: StringsLoader{
