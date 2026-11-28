@@ -34,6 +34,10 @@ func (rr rootRoutes) Routes(fac service.Factory) chi.Router {
 	// the catch-all, which would otherwise serve it an HTML shell.
 	r.Post("/age-confirm", confirmAge)
 
+	// The instance DNA fingerprint is read by a visitor choosing between instances,
+	// so it must be reachable before the SPA catch-all answers every path with HTML.
+	r.Get("/dna.json", handleDNA(fac))
+
 	r.Mount("/images", imageRoutes{
 		fac: fac,
 	}.Routes())

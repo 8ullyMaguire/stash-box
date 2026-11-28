@@ -43,10 +43,11 @@ where config was open and the frontend still redirected, and a guest favourite-f
 
 - **Do not add a second email switch.** `require_activation` (default `false`) already *is* the
   email-verification switch and drives the existing activation-token path. `email_required` would be a
-  second source of truth. The plan adds a startup validation instead: a true `require_activation`
-  with an empty `email_host` is a load error naming both keys.
-- **Hysteresis:** tiers move up at 50 / 200 and down at 40 / 180, after 7 consecutive daily readings.
-  Without this a site hovering on a threshold flaps weekly between guest-writes-on and off.
+  second source of truth. Implementation reused `config.GetMissingEmailSettings()` and made its
+  existing check fatal in `cmd/stash-box/init.go`, naming `require_activation` and `email_host`.
+- **Hysteresis:** tiers move up at 50 / 200 and down at or below 40 / 180, after 7 consecutive daily
+  readings. Without this a site hovering on a threshold flaps weekly between guest-writes-on and off.
+  A large drop walks both steps in one refresh rather than parking at tier 1 with zero writers.
 - **DNA is a computed document, not a stored claim.** It has a canonical byte string and a sha256
   digest; `generated_at` sits outside the digest because an issued timestamp makes an unchanged
   corpus produce a new digest every run. This follows the suki `services/dna.rs` precedent.
@@ -191,3 +192,17 @@ a bare `mau` number would let two readers disagree about what counts.
 2026-11-28 — owner decisions D1-D6 via clarify; implementer decisions on hysteresis, email switch
 reuse, digest contents, and non-goals recorded above. The estate standard's `guest.mau_limit = 500`
 is amended to 50/200 for this site only; the standard is not changed globally.
+
+## 11. Build status (2026-11-28)
+
+Implemented in commits `de8e954e` (state/query/DNA), `e22d9f77` (anonymous read, config, age gate)
+and the DNA/registration phase that follows. Unit tests for config defaults, the ladder, canonical
+DNA, anonymous READ, the age cookie and `/dna.json` are green; the two DB-backed tests (writers-only
+MAU and tier-2 invite enforcement) pass against `stashbox-pg-r074` on port 5436.
+
+The integration suite as a whole is BLOCKED by a pre-existing duplicate migration number 100
+(`100_bounty_pricing_audit.up.sql` and `100_performer_aliases_case_insensitive.up.sql`): golang-migrate
+refuses to boot, so the DB-backed tests were run with the second file temporarily moved aside and
+restored. Renumbering it is deliberately NOT part of this change: a live database may already have
+version 100 applied and the rename needs an operator decision, not a side effect of a feature build.
+

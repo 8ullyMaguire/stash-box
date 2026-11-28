@@ -13,6 +13,7 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/access"
 	"github.com/stashapp/stash-box/internal/service/invite"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
@@ -238,7 +239,10 @@ func validateExistingEmail(ctx context.Context, tx *queries.Queries, emailAddr s
 // two answers to one question start.
 func validateInviteKey(ctx context.Context, tx *queries.Queries, inviteKey *uuid.UUID) (*queries.InviteKey, error) {
 	if inviteKey == nil {
-		if config.GetRequireInvite() {
+		// An invite is mandatory when the operator asked for one OR when the
+		// instance has reached the trusted tier. The second half is the tier gate;
+		// it does not make the key's own validity conditional on either flag.
+		if config.GetRequireInvite() || access.RegistrationClosed() {
 			return nil, errors.New("invite key required")
 		}
 		return nil, nil

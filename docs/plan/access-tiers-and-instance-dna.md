@@ -92,29 +92,23 @@ func GetAccessTier2ExitAt() int      { return C.AccessTier2ExitAt }
 func GetAccessTierDwellDays() int    { return C.AccessTierDwellDay }
 ```
 
-Add email validation at the end of the file (it uses only existing fields):
+Add **no new validation function**: measurement found `config.GetMissingEmailSettings()` already owns
+this check and is already called at startup. `cmd/stash-box/init.go` previously only printed the
+missing keys; make that branch fatal and name the switch:
 
 ```go
-// ValidateEmailCapability refuses an activation requirement with no mail transport.
-// `require_activation` is the ONE email switch in this instance; a second key would be
-// a switch whose value nothing enforces.
-func ValidateEmailCapability() error {
-	if !C.RequireActivation || C.EmailHost != "" {
-		return nil
-	}
-	return errors.New("require_activation is true but email_host is empty: set email_host and " +
-		"email_from, or set require_activation to false (this instance has no mail transport)")
-}
-```
-
-`errors` is already imported in this file (used by `ValidateImageLocation`). Call it in
-`cmd/stash-box/main.go` immediately after `initConfig(configFilePath)`:
-
-```go
-	if err := config.ValidateEmailCapability(); err != nil {
-		logger.Fatal(err)
+	missingEmail := config.GetMissingEmailSettings()
+	if len(missingEmail) > 0 {
+		fmt.Printf("require_activation is true but required email settings are missing (%s): "+
+			"set email_host and email_from, or set require_activation to false\n",
+			strings.Join(missingEmail, ", "))
+		os.Exit(1)
 	}
 ```
+
+A second `ValidateEmailCapability` helper would be a switch with a second reader and a second set of
+key names to keep in sync; it was deliberately not added. Test the existing helper in
+`internal/config/validate_email_test.go` instead.
 
 Verification (expected at implementation):
 
@@ -275,10 +269,10 @@ func CandidateTier(current, mau int, t Thresholds) int {
 	if next < 2 && mau >= t.Up2 {
 		next = 2
 	}
-	if next == 2 && mau < t.Down2 {
+	if next == 2 && mau <= t.Down2 {
 		next = 1
 	}
-	if next == 1 && mau < t.Down1 {
+	if next == 1 && mau <= t.Down1 {
 		next = 0
 	}
 	return next
@@ -844,9 +838,10 @@ func TestMAUCountsWritersNotReaders(t *testing.T) {
 }
 ```
 
-> The "omitted fixture" note is deliberate: inventing a helper name here would be a plan defect.
-> Reuse `internal/api/integration_test.go`'s user-creation helper or write one, but pin the five
-> NOT NULL columns (`api_key`, `last_api_call`, `created_at`, `updated_at`, `email`) in it.
+> Implemented as `internal/api/mau_integration_test.go`: it plants three writers (edit, vote,
+> trust event), one reader with only `last_api_call`, one bot writer and one out-of-window writer,
+> then asserts `AccessMAU` returns 3. The `users` insert pins the five NOT NULL columns
+> (`email`, `api_key`, `last_api_call`, `created_at`, `updated_at`).
 
 Phase 3 verification (expected):
 
@@ -877,10 +872,16 @@ File `internal/service/user/validate.go`, in `validateInviteKey`, replace the fi
 Add import `github.com/stashapp/stash-box/internal/service/access`. Note the existing rule stays
 ints: a supplied key is still validated on both branches (the 2026-09-30 defect).
 
-Test: flip `require_invite` to false, set `access.Current()` to 2 (the package's atomic is
-package-private; add `func SetTierForTest(t *testing.T, tier int)` in a `_test.go` file in the
-access package if needed, or drive the singleton state row through `Refresh`). Assert nil key is
-refused at tier 2 and accepted at tier 1.
+Test: `internal/api/tier_registration_integration_test.go` drives the real singleton row
+(`UPDATE access_tier_state SET tier = $1` then `fac.Access().Load(ctx)`), flips `require_invite` off,
+and asserts a tier-1 keyless signup succeeds while a tier-2 keyless signup is refused with
+"invite key required".
+
+NOTE: the integration suite cannot currently boot: migration version 100 has two up files
+(`100_bounty_pricing_audit.up.sql` and `100_performer_aliases_case_insensitive.up.sql`), so
+golang-migrate rejects the tree with `duplicate migration file`. The targeted DB tests were run with
+the second file temporarily moved aside and restored; renumbering it is an operator decision, not a
+side effect of this feature.
 
 ### 4.2 Guest writes and remaining min-level gates
 
