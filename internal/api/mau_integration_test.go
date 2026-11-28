@@ -68,6 +68,13 @@ func TestMAUSignalVariantsCountTheirOwnDefinition(t *testing.T) {
 	ctx := context.Background()
 	db := dbtest.DB()
 	q := queries.New(db)
+	since0 := time.Now().UTC().AddDate(0, 0, -30)
+	baseAPI, err := q.AccessMAUApiActivity(ctx, since0)
+	require.NoError(t, err)
+	baseSignups, err := q.AccessMAUSignups(ctx, since0)
+	require.NoError(t, err)
+	baseWrites, err := q.AccessMAUWrites(ctx, since0)
+	require.NoError(t, err)
 
 	insertUser := func(name string, lastCall, created time.Time) {
 		id := uuid.Must(uuid.NewV4())
@@ -86,7 +93,7 @@ func TestMAUSignalVariantsCountTheirOwnDefinition(t *testing.T) {
 	insertUser("signal-signup", old, now)
 	// A fresh writer whose only fresh signal is a write, counted by `writes` only.
 	writer := uuid.Must(uuid.NewV4())
-	_, err := db.Exec(ctx, `INSERT INTO users
+	_, err = db.Exec(ctx, `INSERT INTO users
 		(id, name, password_hash, email, api_key, last_api_call, created_at, updated_at)
 		VALUES ($1, $2, 'x', $3, $4, $5, $5, $5)`,
 		writer, "signal-writer", "signal-writer@example.test", uuid.Must(uuid.NewV4()).String(), old)
@@ -100,13 +107,13 @@ func TestMAUSignalVariantsCountTheirOwnDefinition(t *testing.T) {
 	since := now.AddDate(0, 0, -30)
 	api, err := q.AccessMAUApiActivity(ctx, since)
 	require.NoError(t, err)
-	require.Equal(t, int64(1), api, "only users.last_api_call is in-window")
+	require.Equal(t, baseAPI+1, api, "exactly one new user has last_api_call in-window")
 
 	signups, err := q.AccessMAUSignups(ctx, since)
 	require.NoError(t, err)
-	require.Equal(t, int64(1), signups, "only users.created_at is in-window")
+	require.Equal(t, baseSignups+1, signups, "exactly one new user was created in-window")
 
 	writes, err := q.AccessMAUWrites(ctx, since)
 	require.NoError(t, err)
-	require.Equal(t, int64(1), writes, "only the fresh edit is in-window")
+	require.Equal(t, baseWrites+1, writes, "exactly one new user has a write in-window")
 }
