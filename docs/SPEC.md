@@ -2203,6 +2203,12 @@ activity signals, operator pin/freeze controls, and an honest `enforcement` bloc
 trust minimums and give guest writes a caller: one per-request trust level, enforced in the existing
 `hasRole` directive, and a signed `sb_guest` cookie with no `users` row.
 
+## GS-2 fold and quarantine (adopted 2026-11-28)
+
+`docs/SPEC-guest-fold-and-quarantine.md` and `docs/plan/guest-fold-and-quarantine.md` hold guest
+votes out of edit tallies until activation re-parents them to a real account, with a schema-driven
+completeness check and no trust credit. GS-5 juries are dismissed altogether in this decision.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
