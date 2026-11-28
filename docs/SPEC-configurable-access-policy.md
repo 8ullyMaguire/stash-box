@@ -1,6 +1,7 @@
 # SPEC — configurable access policy (2026-11-28)
 
-Status: **adopted and implemented** (2026-11-28); follow-on D4–D8 implemented the same day.
+Status: **adopted, implemented and deployed** (2026-11-28); follow-on D4–D8 implemented the same
+day and shipped to `stashdb.polarisocial.xyz` after owner approval of the alias merge.
 Commits `e6afb344`, `2dd0a035`, `1092692f` and the follow-on commit recorded in the plan; plan:
 `docs/plan/configurable-access-policy.md`.
 Owner decisions: `~/secondbrain/10-Projects/2026-11-28-stash-box-access-tiers-and-instance-dna.md`.

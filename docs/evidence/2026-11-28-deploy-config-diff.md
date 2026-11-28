@@ -1,7 +1,7 @@
-# Deploy config diff and build order (prepared 2026-11-28, NOT applied)
+# Deploy config diff and build order (2026-11-28, applied)
 
-Status: **blocked**. The owner chose to leave the 22 case-variant performer aliases untouched, so
-migration 147 will abort and a new binary cannot start. Do not paste this into the live config yet.
+Status: **applied 2026-11-28 after owner approval**. Live data was changed only by the approved
+22-row alias merge; the config edit and binary install are recorded below with verification output.
 
 ## What the deployed config already has
 
@@ -101,6 +101,36 @@ curl -s "$BASE/dna.json"
 ```
 
 Expected: first answers with a count (anonymous READ), second is refused (no anonymous identity),
-third is JSON with `instance_id`, `identity_declared`, `enforcement`, `boundaries` and the full tier
-list. Follow with a real browser walk of `/` to prove the SPA no longer redirects anonymous visitors
-to `/login`; a curl walk cannot see that JS-only failure.
+third is JSON with `instance_id`, `identity_declared`, `enforcement` and the full tier list;
+`boundaries` lives under `state`. Follow with a real browser walk of `/` to prove the SPA no longer
+redirects anonymous visitors to `/login`; a curl walk cannot see that JS-only failure.
+
+## Actual deploy and verification (2026-11-28)
+
+- Backup: `~/stash-box-deploy/backups/pre-deploy-20261128T124314Z.dump`, 5,745,994 bytes, 112
+  table-data entries, taken with `/usr/lib/postgresql/18/bin/pg_dump -Fc -Z6`.
+- Config backup: `config/stash-box-config.yml.pre-access-20261128`. Added `instance_id`, `age_gate`
+  and the `access:` block; `public_access: true` was already present. No secret value was changed.
+- Alias merge: `DELETE 22` then `COMMIT`; performers' aliases 61,133 → 61,111 and duplicate groups
+  22 → 0.
+- Build: frontend Vite build first, then Go 1.27.4 on the host (the host's Go 1.22 cannot parse
+  `go.mod`; a cachyos binary links against a newer glibc). Toolchain copied to
+  `~/.local/go-1.27.4`, source copied to `~/stash-box-build`; build is dynamic against host glibc.
+  Binary `vcs.revision=2f75f0b5ca14f1e3e099ff65fcb0d1ecad1ce150`, containing migration 147.
+- `access explain --config_file … --mau 250`: `instance_id: https://stashdb.polarisocial.xyz`,
+  `tier_source: computed`, `boundaries: 50/40, 200/180`, `current_tier: 0 (open)`,
+  `candidate_tier: 2 (trusted)`, `enforced: anonymous_read, registration`. Config mtime unchanged.
+- Service: old binary backed up as `bin/stash-box.pre-access-20261128`, new binary installed by
+  atomic rename, `systemctl --user restart stash-box`; `active`, `NRestarts=0`, `ExecMainStatus=0`.
+- DB after restart: `schema_migrations` top row `147|f`; no duplicate aliases; `access_tier_state`
+  `0|0|2026-11-28`.
+- Three-arm curl probe against `https://stashdb.polarisocial.xyz`:
+  - `{ searchPerformers(term:"a", per_page:1) { count } }` → HTTP 200, `count: 618`.
+  - `{ me { id } }` → `"not authorized"`, `data.me: null`.
+  - `/dna.json` → HTTP 200, declared identity, tier `open`, true enforcement `anonymous_read,
+    registration`, tiers `open, accounted, trusted`.
+- Browser walk in a fresh anonymous session: `/` showed the age interstitial ("Adults only"),
+  no password field and no `/login` redirect. Clicking "I am of legal age" rendered
+  "Recently added scenes" at `/`; a reload kept the catalogue view (signed HttpOnly cookie survives).
+- Full integration suite after the loader fix: `go test -tags=integration -p 1 -count=1 ./...`,
+  exit 0, 69 `ok` packages, no FAIL lines.

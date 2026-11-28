@@ -874,10 +874,15 @@ Deploy-prep defects fixed before shipping:
 
 ## Definition of done
 
-- [ ] `go build ./...`, `go vet` on affected packages, `gofmt -l` clean.
-- [ ] `go test ./internal/config ./internal/service/access ./internal/api -count=1` green.
-- [ ] Targeted integration tests green with the duplicate-100 workaround.
-- [ ] A config file with four tiers changes the algorithm and DNA without a rebuild.
-- [ ] `age_gate: none`, `sign_in`, `interstitial` each produce the predicted response.
-- [ ] `/dna.json` digest changes when a policy field changes and is stable when nothing does.
-- [ ] Every new config key has a non-test reader (grep count printed in the handoff).
+- [x] `go build ./...`, `go vet` on affected packages, `gofmt -l` clean — all empty/OK.
+- [x] `go test ./internal/config ./internal/service/access ./internal/api -count=1` green.
+- [x] Integration tests green; the duplicate-100 workaround is gone, the alias migration is 147.
+- [x] A config file with four tiers changes the algorithm and DNA without a rebuild
+  (`cmd/stash-box/access_explain_test.go`, synthetic 4th tier at 1000/900).
+- [x] `age_gate: none`, `sign_in`, `interstitial` each produce the predicted response
+  (`TestAgeGateMechanisms`).
+- [x] `/dna.json` digest changes when a policy field changes and identity stays stable when posture
+  does (`TestDNAChangesWhenPolicyChanges`, `TestDNAIdentityIsStableWhilePostureChanges`).
+- [x] Every new config key has a non-test reader: minimum 2 files each, printed in the handoff.
+- [x] Live deploy: owner-approved alias merge, backup, frontend-then-Go build, service restart,
+  three-arm curl probe and browser walk — see `docs/evidence/2026-11-28-deploy-config-diff.md`.
