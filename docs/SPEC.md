@@ -2196,6 +2196,13 @@ The first implementation fixed the ladder in code. `docs/SPEC-configurable-acces
 `docs/plan/configurable-access-policy.md` generalise it: a file-backed ordered tier list, named
 activity signals, operator pin/freeze controls, and an honest `enforcement` block on `/dna.json`.
 
+## Trust-minimum enforcement and signed guest identities (adopted 2026-11-28)
+
+`docs/SPEC-trust-minimums-and-guest-identities.md` and
+`docs/plan/trust-minimums-and-guest-identities.md` reverse the published-only D2 posture for the
+trust minimums and give guest writes a caller: one per-request trust level, enforced in the existing
+`hasRole` directive, and a signed `sb_guest` cookie with no `users` row.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
