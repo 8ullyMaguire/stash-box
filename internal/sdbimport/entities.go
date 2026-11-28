@@ -101,15 +101,32 @@ func (i *Importer) ImportTags(r *Resolver) error {
 			return nil
 		}
 
-		existing, err := i.queries.FindTagByName(i.Ctx, t.Name)
-		found, lerr := alreadyExists(err)
-		if lerr != nil {
-			return lerr
-		}
-		if found {
-			r.AddTag(existing.Name, existing.ID)
+		// The source-qualified identity is the first authority. A row bound from an earlier walk is the same
+		// record, even if its name changed upstream; the old natural-key lookup could not say that.
+		if bound, ok, err := i.identityFor(i.Ctx, "tag", t.ID); err != nil {
+			return err
+		} else if ok {
+			r.AddTag(trimmed(t.Name), bound)
 			st.Skipped++
 			return nil
+		}
+
+		// Only StashDB may claim a legacy row created before identity existed. FansDB gets its own row,
+		// marked in the name, because the owner decided one local row per source.
+		if i.Source != "fansdb.cc" {
+			existing, err := i.queries.FindTagByName(i.Ctx, t.Name)
+			found, lerr := alreadyExists(err)
+			if lerr != nil {
+				return lerr
+			}
+			if found {
+				if err := i.bindIdentity(i.Ctx, "tag", t.ID, existing.ID); err != nil {
+					return err
+				}
+				r.AddTag(existing.Name, existing.ID)
+				st.Skipped++
+				return nil
+			}
 		}
 		if i.DryRun {
 			st.Created++
@@ -117,14 +134,17 @@ func (i *Importer) ImportTags(r *Resolver) error {
 		}
 
 		created, err := i.Factory.Tag().Create(i.Ctx, models.TagCreateInput{
-			Name:        trimmed(t.Name),
+			Name:        i.sourceName(trimmed(t.Name)),
 			Description: t.Description,
 			Aliases:     t.Aliases,
 		})
 		if err != nil {
 			return err
 		}
-		r.AddTag(created.Name, created.ID)
+		if err := i.bindIdentity(i.Ctx, "tag", t.ID, created.ID); err != nil {
+			return err
+		}
+		r.AddTag(trimmed(t.Name), created.ID)
 		st.Created++
 		return nil
 	})
@@ -152,18 +172,32 @@ func (i *Importer) ImportSites(_ *Resolver) error {
 			st.Skipped++
 			continue
 		}
-		if i.siteNames[normKey(s.Name)] {
+		localName := i.sourceName(trimmed(s.Name))
+		if i.siteNames[normKey(localName)] {
+			st.Skipped++
+			continue
+		}
+		if _, ok, err := i.identityFor(i.Ctx, "site", s.ID); err != nil {
+			st.fail("sites", err)
+			continue
+		} else if ok {
+			i.siteNames[normKey(localName)] = true
+			if s.URL != nil {
+				if site, err := i.queries.FindSiteForURL(i.Ctx, s.URL); err == nil {
+					i.state.cat.Add(*s.URL, site.ID)
+				}
+			}
 			st.Skipped++
 			continue
 		}
 		if i.DryRun {
-			i.siteNames[normKey(s.Name)] = true
+			i.siteNames[normKey(localName)] = true
 			st.Created++
 			continue
 		}
 
 		created, err := i.Factory.Site().Create(i.Ctx, models.SiteCreateInput{
-			Name:       trimmed(s.Name),
+			Name:       localName,
 			URL:        s.URL,
 			ValidTypes: []models.ValidSiteTypeEnum{},
 		})
@@ -171,7 +205,11 @@ func (i *Importer) ImportSites(_ *Resolver) error {
 			st.fail("sites", err)
 			continue
 		}
-		i.siteNames[normKey(created.Name)] = true
+		if err := i.bindIdentity(i.Ctx, "site", s.ID, created.ID); err != nil {
+			st.fail("sites", err)
+			continue
+		}
+		i.siteNames[normKey(localName)] = true
 		if s.URL != nil {
 			i.state.cat.Add(*s.URL, created.ID)
 		}
@@ -203,15 +241,28 @@ func (i *Importer) ImportStudios(r *Resolver) error {
 			return nil
 		}
 
-		existing, err := i.queries.FindStudioByName(i.Ctx, s.Name)
-		found, lerr := alreadyExists(err)
-		if lerr != nil {
-			return lerr
-		}
-		if found {
-			r.AddStudio(existing.Name, existing.ID)
+		if bound, ok, err := i.identityFor(i.Ctx, "studio", s.ID); err != nil {
+			return err
+		} else if ok {
+			r.AddStudio(trimmed(s.Name), bound)
 			st.Skipped++
 			return nil
+		}
+
+		if i.Source != "fansdb.cc" {
+			existing, err := i.queries.FindStudioByName(i.Ctx, s.Name)
+			found, lerr := alreadyExists(err)
+			if lerr != nil {
+				return lerr
+			}
+			if found {
+				if err := i.bindIdentity(i.Ctx, "studio", s.ID, existing.ID); err != nil {
+					return err
+				}
+				r.AddStudio(existing.Name, existing.ID)
+				st.Skipped++
+				return nil
+			}
 		}
 		if i.DryRun {
 			st.Created++
@@ -219,7 +270,7 @@ func (i *Importer) ImportStudios(r *Resolver) error {
 		}
 
 		in := models.StudioCreateInput{
-			Name: trimmed(s.Name),
+			Name: i.sourceName(trimmed(s.Name)),
 			Urls: i.applyURLs(st, "studio", studioURLs(s)),
 		}
 		// A parent studio is attached only if already imported. The source
@@ -238,7 +289,10 @@ func (i *Importer) ImportStudios(r *Resolver) error {
 		if err != nil {
 			return err
 		}
-		r.AddStudio(created.Name, created.ID)
+		if err := i.bindIdentity(i.Ctx, "studio", s.ID, created.ID); err != nil {
+			return err
+		}
+		r.AddStudio(trimmed(s.Name), created.ID)
 		st.Created++
 		return nil
 	})
@@ -278,22 +332,39 @@ func (i *Importer) ImportPerformers(r *Resolver, limit int) error {
 		// renamed upstream. A URL hit is a rename and should UPDATE; a name hit
 		// is a re-run and should SKIP. Doing that here rather than in the
 		// service keeps rename-reconciliation out of an import path.
-		matches, err := i.queries.FindExistingPerformers(i.Ctx, queries.FindExistingPerformersParams{
-			Name:           strPtr(trimmed(p.Name)),
-			Disambiguation: nullString(deref(p.Disambiguation)),
-			Urls:           p.URLStrings(),
-		})
-		if err != nil {
+		// Identity first: a row already bound to this source's id is the same person even after a rename.
+		if bound, ok, err := i.identityFor(i.Ctx, "performer", p.ID); err != nil {
 			return err
-		}
-		if len(matches) > 0 {
-			existing := matches[0]
-			r.AddPerformer(existing.Name, existing.ID)
-			if len(matches) > 1 {
-				st.drop("performer.ambiguous_match", trimmed(p.Name))
-			}
+		} else if ok {
+			r.AddPerformer(trimmed(p.Name), bound)
 			st.Skipped++
 			return nil
+		}
+
+		// Only StashDB may claim a legacy row from before identity existed. FansDB records are always new
+		// local rows, with a source tag in the disambiguation so the unique (name, disambiguation) key does
+		// not merge them with a StashDB person of the same name.
+		if i.Source != "fansdb.cc" {
+			matches, err := i.queries.FindExistingPerformers(i.Ctx, queries.FindExistingPerformersParams{
+				Name:           strPtr(trimmed(p.Name)),
+				Disambiguation: nullString(deref(p.Disambiguation)),
+				Urls:           p.URLStrings(),
+			})
+			if err != nil {
+				return err
+			}
+			if len(matches) > 0 {
+				existing := matches[0]
+				if err := i.bindIdentity(i.Ctx, "performer", p.ID, existing.ID); err != nil {
+					return err
+				}
+				r.AddPerformer(existing.Name, existing.ID)
+				if len(matches) > 1 {
+					st.drop("performer.ambiguous_match", trimmed(p.Name))
+				}
+				st.Skipped++
+				return nil
+			}
 		}
 		if i.DryRun {
 			st.Created++
@@ -301,24 +372,24 @@ func (i *Importer) ImportPerformers(r *Resolver, limit int) error {
 		}
 
 		in := p.ToCreateInput(st)
+		in.Disambiguation = i.sourceDisambiguation(in.Disambiguation)
 		in.Urls = i.applyURLs(st, "performer", p.URLStrings())
 		created, err := i.Factory.Performer().Create(i.Ctx, in)
 		if err != nil {
 			return err
 		}
-		r.AddPerformer(created.Name, created.ID)
+		if err := i.bindIdentity(i.Ctx, "performer", p.ID, created.ID); err != nil {
+			return err
+		}
+		r.AddPerformer(trimmed(p.Name), created.ID)
 		st.Created++
 		return nil
 	})
 }
 
-// importScenes imports scenes last, resolving their relations by name.
-//
-// THERE IS NO SCENE DEDUP, deliberately. An earlier draft deduplicated on
-// title+date and it was removed: it would silently skip two genuinely distinct
-// scenes that share both, and at 1.1M records "the re-run did not duplicate" is
-// worth less than "no scene was dropped on a guess". A re-run duplicates scenes,
-// and the tool's help says so rather than hiding it.
+// Scenes are never deduplicated by title+date: two genuinely distinct scenes can share both, and guessing
+// which one to drop is worse than a duplicate. They ARE deduplicated by source-qualified id, which is the only
+// safe identity available. Without that check a second full walk would create every scene again.
 func (i *Importer) ImportScenes(r *Resolver, limit int) error {
 	var resp struct {
 		QueryScenes struct {
@@ -332,6 +403,13 @@ func (i *Importer) ImportScenes(r *Resolver, limit int) error {
 	return i.page("scenes", sceneQuery, resp.QueryScenes.Count, limit, func(rec any) error {
 		s := rec.(Scene)
 		st := i.stats("scenes")
+
+		if _, ok, err := i.identityFor(i.Ctx, "scene", s.ID); err != nil {
+			return err
+		} else if ok {
+			st.Skipped++
+			return nil
+		}
 
 		in := s.ToSceneInput(r, st)
 		if in.NoTitle {
@@ -349,7 +427,11 @@ func (i *Importer) ImportScenes(r *Resolver, limit int) error {
 
 		in.Create.Urls = i.applyURLs(st, "scene", s.URLStrings())
 
-		if _, err := i.Factory.Scene().Create(i.Ctx, in.Create); err != nil {
+		created, err := i.Factory.Scene().Create(i.Ctx, in.Create)
+		if err != nil {
+			return err
+		}
+		if err := i.bindIdentity(i.Ctx, "scene", s.ID, created.ID); err != nil {
 			return err
 		}
 		st.Created++

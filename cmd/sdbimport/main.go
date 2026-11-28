@@ -130,6 +130,7 @@ func run() error {
 	imp.Ctx = ctx
 	imp.DryRun = *dryRun
 	imp.Delay = *delay
+	imp.SetSource(sourceHost())
 
 	client := sdbimport.NewClient(sourceEndpoint())
 	if apiKey != "" {
