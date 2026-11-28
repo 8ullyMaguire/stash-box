@@ -2215,6 +2215,13 @@ completeness check and no trust credit. GS-5 juries are dismissed altogether in 
 versioned, digest-bearing policy document plus read-only dry-run and backup-first apply, so the
 effective policy can be reviewed in git and restored without hand-copying secret-bearing config.
 
+## No-image-first frontend (adopted 2026-11-28)
+
+`docs/SPEC-no-image-first-frontend.md` and `docs/plan/no-image-first-frontend.md` make the
+image-free catalogue look deliberate: monogram tiles, a performer-first landing page and stable
+grid geometry, while keeping every image-enabled path intact. The StashDB storage estimate and
+the "import only attached performer images" recommendation are in the same spec.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
