@@ -7,6 +7,7 @@ import cx from "classnames";
 import { type FC, type ReactNode, useState } from "react";
 import type { CropTemplateInfo } from "src/components/cropFrame";
 import { Icon, LoadingIndicator } from "src/components/fragments";
+import { initialsOf } from "src/utils";
 import ImageLightbox from "./ImageLightbox";
 
 const CLASSNAME = "Image";
@@ -42,8 +43,11 @@ const ImageComponent: FC<ImageProps> = ({
   if (!image?.url)
     return (
       <div className={`${CLASSNAME}-missing`}>
-        <Icon icon={faXmark} color="var(--bs-gray-400)" />
-        <div>{emptyMessage}</div>
+        <Icon icon={faImages} className={`${CLASSNAME}-missing-icon`} />
+        <span className={`${CLASSNAME}-monogram`} aria-hidden="true">
+          {initialsOf(alt)}
+        </span>
+        <div className={`${CLASSNAME}-missing-text`}>{emptyMessage}</div>
       </div>
     );
 

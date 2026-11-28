@@ -7,6 +7,7 @@ export * from "./edit";
 export * from "./enum";
 export * from "./general";
 export * from "./intl";
+export * from "./initials";
 export * from "./markdown";
 export * from "./route";
 export * from "./transforms";

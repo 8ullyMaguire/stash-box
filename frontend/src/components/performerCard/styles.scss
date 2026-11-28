@@ -1,4 +1,14 @@
 .PerformerCard {
+  // Both branches keep the same portrait geometry. Without an image the tile
+  // is the visual anchor, so the label gets more presence instead of an X.
+  border-color: color-mix(in srgb, var(--bs-primary) 12%, transparent);
+  overflow: hidden;
+
+  &[data-has-image="false"] {
+    box-shadow: 0 0.35rem 1.25rem
+      color-mix(in srgb, var(--bs-primary) 10%, transparent);
+  }
+
   &-image {
     align-items: center;
     display: flex;
@@ -15,6 +25,11 @@
         display: none;
       }
     }
+
+    .Thumbnail-empty {
+      border: 0;
+      border-radius: 0;
+    }
   }
 
   &-star {
@@ -22,5 +37,15 @@
     top: 0.5rem;
     right: 0.5rem;
     z-index: 1;
+  }
+
+  &-label {
+    line-height: 1.25;
+    min-height: 2.5rem;
+  }
+
+  &-noimage {
+    font-size: 1.15rem;
+    letter-spacing: 0.01em;
   }
 }

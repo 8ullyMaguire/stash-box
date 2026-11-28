@@ -3,15 +3,27 @@ import type { FC } from "react";
 import { Col, Row } from "react-bootstrap";
 import { Link } from "react-router-dom";
 import { LoadingIndicator } from "src/components/fragments";
-
+import PerformerCard from "src/components/performerCard";
 import SceneCard from "src/components/sceneCard";
-import { ROUTE_SCENES } from "src/constants";
-import { SceneSortEnum, SortDirectionEnum, useScenes } from "src/graphql";
+import {
+  ROUTE_PERFORMER_ADD,
+  ROUTE_PERFORMERS,
+  ROUTE_SCENES,
+} from "src/constants";
+import {
+  PerformerSortEnum,
+  SceneSortEnum,
+  SortDirectionEnum,
+  usePerformers,
+  useScenes,
+} from "src/graphql";
 
 const CLASSNAME = "HomePage";
 const CLASSNAME_SCENES = `${CLASSNAME}-scenes`;
+const CLASSNAME_PERFORMERS = `${CLASSNAME}-performers`;
+const CLASSNAME_EMPTY = `${CLASSNAME}-empty`;
 
-const ScenesComponent: FC = () => {
+const HomeComponent: FC = () => {
   const { data: sceneData, loading: loadingRecent } = useScenes({
     input: {
       page: 1,
@@ -28,8 +40,17 @@ const ScenesComponent: FC = () => {
       direction: SortDirectionEnum.DESC,
     },
   });
+  const { data: performerData, loading: loadingPerformers } = usePerformers({
+    input: {
+      page: 1,
+      per_page: 12,
+      sort: PerformerSortEnum.CREATED_AT,
+      direction: SortDirectionEnum.DESC,
+    },
+  });
 
-  if (loadingTrending) return <LoadingIndicator message="Loading..." />;
+  if (loadingRecent || loadingTrending || loadingPerformers)
+    return <LoadingIndicator message="Loading..." />;
 
   const scenes = (sceneData?.queryScenes?.scenes ?? []).map((scene) => (
     <Col key={scene.id}>
@@ -43,9 +64,27 @@ const ScenesComponent: FC = () => {
       </Col>
     ),
   );
+  const performers = (performerData?.queryPerformers?.performers ?? []).map(
+    (performer) => (
+      <Col key={performer.id}>
+        <PerformerCard performer={performer} />
+      </Col>
+    ),
+  );
+
+  const hasContent =
+    performers.length > 0 || scenes.length > 0 || trendingScenes.length > 0;
 
   return (
     <div className={cx(CLASSNAME, "mx-4")}>
+      {performers.length > 0 && (
+        <>
+          <h4>
+            <Link to={ROUTE_PERFORMERS}>Recently added performers</Link>
+          </h4>
+          <Row className={CLASSNAME_PERFORMERS}>{performers}</Row>
+        </>
+      )}
       {trendingScenes.length > 0 && (
         <>
           <h4>
@@ -54,7 +93,7 @@ const ScenesComponent: FC = () => {
           <Row className={CLASSNAME_SCENES}>{trendingScenes}</Row>
         </>
       )}
-      {!loadingRecent && (
+      {scenes.length > 0 && (
         <>
           <h4>
             <Link to={`${ROUTE_SCENES}?sort=created_at`}>
@@ -64,8 +103,20 @@ const ScenesComponent: FC = () => {
           <Row className={CLASSNAME_SCENES}>{scenes}</Row>
         </>
       )}
+      {!hasContent && (
+        <div className={CLASSNAME_EMPTY}>
+          <h4>Catalogue is ready</h4>
+          <p>
+            No records yet. Start with a performer, or browse once edits have
+            been approved.
+          </p>
+          <Link className="btn btn-primary" to={ROUTE_PERFORMER_ADD}>
+            Add a performer
+          </Link>
+        </div>
+      )}
     </div>
   );
 };
 
-export default ScenesComponent;
+export default HomeComponent;

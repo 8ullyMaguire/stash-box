@@ -288,7 +288,7 @@ export const PerformerInfo: FC<Props> = ({ performer }) => {
           <Image
             images={performer.images}
             size={600}
-            alt="Performer"
+            alt={performer.name}
             lightbox
             lightboxProps={{
               labels,

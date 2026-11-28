@@ -24,7 +24,10 @@ export function initialsOf(label?: string | null): string {
     .filter((word) => /[\p{L}\p{N}]/u.test(word));
   if (words.length === 0) return "◆";
   const first = words[0][0];
-  const second = words.length > 1 ? words[words.length - 1][0] : "";
+  const second =
+    words.length > 1
+      ? words[words.length - 1][0]
+      : (words[0][1] ?? first);
   return (first + second).toLocaleUpperCase();
 }
 ```

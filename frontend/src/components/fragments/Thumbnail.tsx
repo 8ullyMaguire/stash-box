@@ -1,7 +1,6 @@
-import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import cx from "classnames";
 import type { FC } from "react";
-import Icon from "./Icon";
+import { initialsOf } from "src/utils";
 
 interface Props {
   image?: string;
@@ -38,6 +37,11 @@ export const Thumbnail: FC<Props> = ({
       className={cx(className, "Thumbnail-empty")}
       style={{ aspectRatio: orientation === "landscape" ? "16/9" : "2/3" }}
     >
-      <Icon icon={faXmark} />
+      <span className="Thumbnail-monogram" aria-hidden="true">
+        {initialsOf(alt)}
+      </span>
+      <span className="Thumbnail-caption" aria-hidden="true">
+        No image
+      </span>
     </div>
   );

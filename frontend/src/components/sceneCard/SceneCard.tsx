@@ -3,14 +3,17 @@ import type { FC } from "react";
 import { Card } from "react-bootstrap";
 import { Link } from "react-router-dom";
 import { Icon, Thumbnail } from "src/components/fragments";
-import type { Scene, Studio } from "src/graphql";
+import type { ImageFragment, Scene, Studio } from "src/graphql";
 import { formatDuration, imageType, sceneHref, studioHref } from "src/utils";
+
+type CardImage = Pick<ImageFragment, "url" | "width" | "height">;
 
 type Performance = Pick<
   Scene,
-  "id" | "title" | "images" | "duration" | "release_date"
+  "id" | "title" | "duration" | "release_date"
 > & {
   studio?: Pick<Studio, "id" | "name"> | null;
+  images: CardImage[];
 };
 
 const CLASSNAME = "SceneCard";
