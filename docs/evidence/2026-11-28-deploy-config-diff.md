@@ -152,3 +152,18 @@ redirects anonymous visitors to `/login`; a curl walk cannot see that JS-only fa
 - Browser walk after the second deploy: age interstitial → confirm → "Recently added scenes",
   no login redirect, no password field.
 - Full suite after the Elo fix: exit 0, 69 ok packages, no FAIL.
+
+## GS-2 fold and quarantine (third deploy, 2026-11-28)
+
+- No DB backup needed: no migration was added; migration top row remains `148|f`.
+- Backup of the previous binary: `bin/stash-box.pre-fold-20261128`; deployed
+  `vcs.revision=d114801813c0117abc576f63ca393a40c7ec82b4`; service active, `NRestarts=0`,
+  `ExecMainStatus=0`.
+- Guest votes are now held out of `countVotes` until activation re-parents them in the same
+  transaction. The fold refuses an unhandled `guest_id` column, credits no trust and is idempotent.
+- `/dna.json` enforcement now includes `guest_upload_quarantine`; `moderation` is the only false
+  gate, matching GS-5's dismissal.
+- Curl: anonymous search `count: 618`; `me` still "not authorized"; `POST /guest` still 204 with a
+  signed cookie. Browser: age interstitial → "Recently added scenes", no password field.
+- Full suite after the change: exit 0, 69 ok packages, no FAIL. Mutation check removed the
+  quarantine guard and the RED test failed as expected.
