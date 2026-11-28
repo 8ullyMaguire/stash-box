@@ -108,3 +108,14 @@ existing anonymous read/me/browser walk unchanged.
 - No curator approval after fold: owner chose automatic fold.
 - No jury: owner dismissed GS-5 altogether (D14).
 - No extra quarantine flag: `guest_id IS NOT NULL` is the single state.
+
+## Verification run (2026-11-28)
+
+- RED `countVotes` reported `accept=2, want 1`; GREEN after the guest guard. Mutating the guard back
+  out made the test fail again, so it is not a vacuous assertion.
+- RED integration reported `fold left the vote with no user`; GREEN after wiring the fold into
+  `ActivateNewUser`. The test also asserts zero `trust_events` for the new account, idempotency and
+  refusal on a new unhandled `guest_id` column.
+- `go build ./...` clean; `go vet` on affected packages clean; `gofmt -l` empty.
+- `go test -tags=integration -p 1 -count=1 ./...` exit 0, 69 ok packages, no FAIL.
+- Live deploy and probe recorded in `docs/evidence/2026-11-28-deploy-config-diff.md`.

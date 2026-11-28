@@ -523,6 +523,15 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 		}
 		user = *createdUser
 
+		// GS-2: a signed-cookie guest's quarantined votes become this account's
+		// votes in the SAME transaction. Tenure only -- there is deliberately no
+		// call to the trust service here, so a guest cannot farm standing.
+		if guestID, ok := auth.GuestID(ctx); ok {
+			if err := FoldGuestVotes(ctx, tx, guestID, user.ID); err != nil {
+				return err
+			}
+		}
+
 		// delete the activation
 		if err := tx.DeleteUserToken(ctx, token.ID); err != nil {
 			return err

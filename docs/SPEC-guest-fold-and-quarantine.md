@@ -1,6 +1,7 @@
 # SPEC — GS-2 fold and quarantine for signed guest votes (2026-11-28)
 
-Status: adopted, not yet implemented. Plan: `docs/plan/guest-fold-and-quarantine.md`.
+Status: **adopted and implemented** (2026-11-28), pending live deploy verification. Plan:
+`docs/plan/guest-fold-and-quarantine.md`. Full integration suite green: exit 0, 69 ok packages.
 
 Owner decisions (clarify, 2026-11-28):
 - D12: at activation, re-parent the guest's votes to the new account in one transaction. Grant

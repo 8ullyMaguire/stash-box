@@ -1742,6 +1742,12 @@ func (s *Edit) tallyVotes(ctx context.Context, editID uuid.UUID) (accept int, re
 
 func countVotes(votes []models.EditVote) (accept int, reject int) {
 	for _, vote := range votes {
+		// A guest vote is quarantined until registration folds it into a real
+		// account. Counting it here would let a cookie minted seconds ago close
+		// an edit, which is exactly the trust laundering GS-2 refuses.
+		if vote.GuestID != nil {
+			continue
+		}
 		switch vote.Vote {
 		case models.VoteTypeEnumAccept.String():
 			accept++

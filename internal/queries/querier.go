@@ -795,6 +795,9 @@ type Querier interface {
 	// Used when a query is resolved or abandoned, so a peer cannot keep answering a
 	// question that no longer exists.
 	DeleteForeignCandidatesByQuery(ctx context.Context, queryID uuid.UUID) error
+	// A user may already have voted on the same edit. The guest's vote is dropped
+	// rather than duplicating the account's decision.
+	DeleteGuestVoteWhenUserAlreadyVoted(ctx context.Context, arg DeleteGuestVoteWhenUserAlreadyVotedParams) error
 	DeleteImage(ctx context.Context, id uuid.UUID) error
 	DeleteImageTypeAssignments(ctx context.Context, imageID uuid.UUID) error
 	DeleteInviteKey(ctx context.Context, id uuid.UUID) error
@@ -1634,6 +1637,7 @@ type Querier interface {
 	// succeeded after two failures must not carry the text of a failure it recovered from,
 	// because every reader of last_error is asking "what is wrong with this row NOW".
 	FinishIngestJob(ctx context.Context, arg FinishIngestJobParams) (IngestQueue, error)
+	FoldGuestVotesToUser(ctx context.Context, arg FoldGuestVotesToUserParams) error
 	GetAccessTierState(ctx context.Context) (GetAccessTierStateRow, error)
 	// Get all fingerprints for multiple scenes with aggregated vote data
 	// When onlySubmitted is true, pass the actual user ID, when false pass NULL
@@ -2184,6 +2188,10 @@ type Querier interface {
 	// would keep the first answer forever, which is the stale-evidence problem
 	// SPEC F3 exists to prevent -- just on a single row instead of a whole query.
 	ListForeignCandidatesByQuery(ctx context.Context, queryID uuid.UUID) ([]IdentificationForeignCandidate, error)
+	// Every column that carries a guest identity must be handled by the fold.
+	// A hand-kept list drifts the first time a migration lands, so the database
+	// schema itself is the authority here.
+	ListGuestIdentityColumns(ctx context.Context) ([]ListGuestIdentityColumnsRow, error)
 	// A query's candidates WITH their tallies.
 	//
 	// LEFT JOIN plus count, so a candidate nobody has voted for still appears with

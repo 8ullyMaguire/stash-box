@@ -509,6 +509,10 @@ func (c *ModelConverterImpl) ConvertEditVote(source queries.EditVote) models.Edi
 	var modelsEditVote models.EditVote
 	modelsEditVote.EditID = c.uuidUUIDToUuidUUID3(source.EditID)
 	modelsEditVote.UserID = c.uuidNullUUIDToUuidNullUUID2(source.UserID)
+	if source.GuestID != nil {
+		xstring := *source.GuestID
+		modelsEditVote.GuestID = &xstring
+	}
 	modelsEditVote.CreatedAt = ConvertTime(source.CreatedAt)
 	modelsEditVote.Vote = source.Vote
 	return modelsEditVote
