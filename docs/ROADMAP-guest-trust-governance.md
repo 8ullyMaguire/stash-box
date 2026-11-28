@@ -24,7 +24,9 @@ Stack: Go.
 
 - `consent.age_gate = required`
 - `guest.upload_quarantine = true`
-- `guest.mau_limit = 500`
+- `guest.mau_limit = 500` — **SUPERSEDED for this site** by the 50/200 access-tier thresholds in
+  `docs/SPEC-access-tiers-and-instance-dna.md`; guest writes are tier-gated, not capped by a flat MAU.
+  The estate standard itself is unchanged.
 
 ## Firewalls specific to this site
 

@@ -2182,6 +2182,14 @@ The owner's 2026-10-16 request is specified per site in `docs/ROADMAP-guest-trus
 `secondbrain/10-Projects/2026-10-16-guest-access-trust-and-self-governance.md` (items GS-1…GS-5, each configurable). This repo's deltas, firewalls and order of work are
 in that file; it is the place to start, not this pointer.
 
+## Access tiers and the instance DNA fingerprint (adopted 2026-11-28)
+
+Owner decisions, the ladder, the DNA document and the non-goals are in
+`docs/SPEC-access-tiers-and-instance-dna.md`; the implementer-facing plan is
+`docs/plan/access-tiers-and-instance-dna.md`. This amends the estate standard's
+`guest.mau_limit = 500` for this site only: the gates are the 50/200 tiers, not a flat cap.
+Anonymous read stays public at every tier; only the contribution edge tightens.
+
 ## Rediscovery intake and the extension architecture (adopted 2026-10-31)
 
 The owner pasted a 600-feature external spec ("Rediscovery", a metadata-only collaborative cataloguing
