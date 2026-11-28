@@ -56,6 +56,16 @@ type Rules struct {
 	Source       string // computed | forced | frozen
 }
 
+// CurrentPolicy is the row whose trust minimums and guest rules are in force.
+// A forced tier wins; otherwise the last computed state decides.
+func CurrentPolicy() Policy {
+	forced := config.EffectiveForcedTier(time.Now())
+	if forced >= 0 {
+		return PolicyFor(forced)
+	}
+	return PolicyFor(CurrentState().Tier)
+}
+
 func CurrentRules() Rules {
 	a := config.GetAccessConfig()
 	forced := config.EffectiveForcedTier(time.Now())

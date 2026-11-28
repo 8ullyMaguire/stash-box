@@ -16,6 +16,8 @@ type key int
 const (
 	ContextUser key = iota
 	ContextRoles
+	ContextTrustLevel
+	ContextGuestID
 )
 
 const APIKeyHeader = "ApiKey"

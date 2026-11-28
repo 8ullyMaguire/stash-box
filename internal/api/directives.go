@@ -17,7 +17,7 @@ func IsUserOwnerDirective(ctx context.Context, obj any, next graphql.Resolver) (
 }
 
 func HasRoleDirective(ctx context.Context, obj any, next graphql.Resolver, role models.RoleEnum) (any, error) {
-	if err := auth.ValidateRole(ctx, role); err != nil {
+	if err := auth.ValidateRoleWithTrust(ctx, role); err != nil {
 		return nil, err
 	}
 

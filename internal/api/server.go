@@ -34,9 +34,11 @@ import (
 	"github.com/stashapp/stash-box/internal/autocert"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/dataloader"
+	"github.com/stashapp/stash-box/internal/gates"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/ratelimit"
 	"github.com/stashapp/stash-box/internal/service"
+	"github.com/stashapp/stash-box/internal/service/access"
 	"github.com/stashapp/stash-box/internal/service/federation"
 	"github.com/stashapp/stash-box/internal/service/mediaplane"
 	"github.com/stashapp/stash-box/internal/service/monetization"
@@ -105,6 +107,25 @@ func authenticateHandler(fac service.Factory) func(http.Handler) http.Handler {
 				return
 			}
 
+			// Resolve the trust level ONCE per request. Every hasRole directive and
+			// the API-key floor read this value; no resolver queries it again.
+			level := 0
+			if u != nil {
+				l, levelErr := fac.Trust().Level(ctx, u.ID)
+				if levelErr != nil {
+					logger.Debugf("trust level rejected: %v", levelErr)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				level = int(l)
+			}
+			if apiKey != "" && gates.IsEnforced("api_key_min_level") &&
+				auth.ValidateAPIKeyTrust(level, access.CurrentPolicy().APIKeyMinLevel) != nil {
+				logger.Debugf("api key below trust floor")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+
 			// ensure api key of the user matches the passed one
 			if apiKey != "" && u != nil && u.APIKey != apiKey {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -115,6 +136,7 @@ func authenticateHandler(fac service.Factory) func(http.Handler) http.Handler {
 
 			ctx = context.WithValue(ctx, auth.ContextUser, u)
 			ctx = context.WithValue(ctx, auth.ContextRoles, roles)
+			ctx = context.WithValue(ctx, auth.ContextTrustLevel, level)
 
 			span := trace.SpanFromContext(ctx)
 			if span.SpanContext().IsValid() && u != nil {
