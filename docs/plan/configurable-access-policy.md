@@ -719,6 +719,135 @@ Run with the duplicate-migration workaround recorded in `stash-box-integration-d
   then `feat(access): file-backed policy, activity signals and age mechanisms`. Commit the vault note
   separately. Do not push.
 
+## Follow-on implementation (D4–D8)
+
+All symbols below were checked against the tree on 2026-11-28.
+
+### Step F1 — gate registry (D4)
+
+New package `internal/gates/gates.go` (no deps, so access/auth/user can all import it):
+
+```go
+package gates
+
+import "sync"
+
+type Gate struct {
+	Name      string
+	Enforced  bool
+	EnforcedBy string
+}
+
+var (
+	mu       sync.RWMutex
+	registry = map[string]Gate{}
+)
+
+// MarkEnforced is called by the package that actually refuses a request.
+func MarkEnforced(name, enforcedBy string) { ... }
+
+// RegisterPlanned records a published-but-unenforced policy row.
+func RegisterPlanned(name string) { ... }
+
+func Snapshot() map[string]Gate { ... }
+```
+
+`internal/service/access/dna.go`: replace the hand-written `enforcement` struct with
+`enforcementFromRegistry()` that builds the same JSON keys from `gates.Snapshot()`; unknown registry
+names are a startup error (`ValidateAccess` calls `gates.Validate(names)`).
+`internal/auth/authorization.go` calls `gates.MarkEnforced("anonymous_read", "auth.IsRole")`.
+`internal/service/user/validate.go` calls `gates.MarkEnforced("registration", "validateInviteKey")`.
+Planned gates (`guest_writes`, `vote_min_level`, `edit_min_level`, `upload_min_level`,
+`api_key_min_level`, `moderation`, `guest_upload_quarantine`) are registered once in
+`access.init()`.
+
+Test `internal/service/access/dna_registry_test.go`: `gates.RegisterPlanned("vote_min_level")` after
+removing its enforced mark changes the published `enforcement.vote_min_level` from true to false;
+restore in defer. Also assert only anonymous_read and registration are enforced by default.
+Verify: `go test ./internal/service/access/ ./internal/auth/ ./internal/service/user/ -count=1`.
+
+### Step F2 — stable instance identity (D5)
+
+`internal/config/config.go`: add `InstanceID string \`mapstructure:"instance_id"\`` and
+`func GetInstanceID() string { if C.InstanceID != "" { return C.InstanceID }; return C.HostURL }`.
+Do NOT add a separate env binding; the field is bound through viper's existing struct unmarshal.
+
+`internal/service/access/dna.go`: add `InstanceID string \`json:"instance_id"\`` to both `document`
+and `Fingerprint`; fill from `config.GetInstanceID()`. Keep `GeneratedAt` outside the digest.
+
+Test in `dna_test.go`: change state MAU and assert digest differs while `InstanceID` remains equal;
+load a config with `instance_id: chooser-id` and assert it reaches DNA.
+Verify: `go test ./internal/config/ ./internal/service/access/ -count=1`.
+
+### Step F3 — full policy through GraphQL (D6)
+
+`graphql/schema/types/config.graphql`: add to `StashBoxConfig`:
+
+```graphql
+  instance_id: String!
+  age_gate: String!
+  activity_signal: String!
+  window_days: Int!
+  tier_source: String!
+  bounds: String!          # JSON array of {up_at,down_at}
+  access_tiers: String!    # JSON array of the configured rows
+  enforcement: String!     # JSON object of gate -> bool
+```
+
+JSON strings avoid a custom scalar and keep codegen small; the frontend parses them.
+`internal/api/resolver.go` `GetConfig`: fill from `access.CurrentRules()`, `access.Policies()`,
+`access.Enforcement()` and `config.GetInstanceID()` using `encoding/json.Marshal`.
+Regenerate: `go generate ./internal/models/` then `(cd frontend && pnpm generate)` then `go build ./...`.
+Test `internal/api/config_graphql_test.go`: introspect `StashBoxConfig` for all nine new field names
+and call `GetConfig` directly, asserting `access_tiers` unmarshals to `len(Policies())` rows and
+`enforcement` contains `anonymous_read: true`, `vote_min_level: false`.
+Verify: `go test ./internal/api/ -run 'TestStashBoxConfigPolicy' -count=1`.
+
+### Step F4 — `access explain` (D7)
+
+`cmd/stash-box/main.go`: before `pflag.Parse()` dispatch:
+
+```go
+if len(os.Args) > 2 && os.Args[1] == "access" && os.Args[2] == "explain" {
+	runAccessExplain(os.Args[3:])
+	return
+}
+```
+
+New `cmd/stash-box/access_explain.go`: a private flag set with `--config_file` and `--mau`.
+Call `initConfig(&path)` (existing), then print `instance_id`, signal, window, boundaries, current
+tier and `CandidateTier(current, mau, Boundaries())` when `--mau` is supplied, plus the registry
+snapshot. It must NOT open the DB and must NOT mutate tier state.
+Test `cmd/stash-box/access_explain_test.go` calls the formatting helper with a synthetic state and
+asserts the exact lines for a four-tier policy, including the dry-run tier.
+Verify: `go run ./cmd/stash-box access explain --config_file /nonexistent.yml --mau 250` prints
+signal `writes`, window `30`, two boundaries and computed tier `2` without a DB connection.
+
+### Step F5 — pin reason and expiry (D8)
+
+`internal/config/config.go`: add to `AccessConfig`:
+
+```go
+ForcedTierReason string `mapstructure:"forced_tier_reason"`
+ForcedTierUntil  string `mapstructure:"forced_tier_until"` // RFC3339, optional
+```
+
+Validation: `forced_tier >= 0` requires non-empty reason; `forced_tier_until` must parse RFC3339
+when set. Add `EffectiveForcedTier(now time.Time) int` returning -1 when the pin has expired.
+`internal/service/access/tiers.go` `CurrentRules()` uses `EffectiveForcedTier(time.Now())` and
+adds `ForcedReason`, `ForcedUntil` to `Rules`. `state.go` `Refresh` uses the effective value.
+`dna.go` publishes `forced_tier_reason` and `forced_tier_until`.
+Tests: expired pin falls back to computed; pin without reason refused naming `forced_tier_reason`;
+DNA carries the reason.
+Verify: `go test ./internal/config/ ./internal/service/access/ -count=1`.
+
+### Step F6 — docs and evidence
+
+- Update `docs/SPEC-configurable-access-policy.md` status and plan build status with commit IDs.
+- Update the vault note with D4–D8 and the owner's GraphQL age-gate NO.
+- Keep the live DB untouched; record that the new binary deploy is blocked by migration 147's 22
+  case-variant aliases, with the dry-run script and evidence path.
+
 ## Build status (2026-11-28)
 
 Implemented: `e6afb344` (file-backed config, loader fix, validation), `2dd0a035` (ordered ladder,

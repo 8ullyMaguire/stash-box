@@ -142,3 +142,26 @@ configurable `tiers` table. The digest covers all of it. `generated_at` stays ou
 2026-11-28 — owner decisions D1-D3 by clarify. Implementer decision: keep `public_access` as the
 single anonymous-read switch and let `age_gate: sign_in` be an explicit browser-surface override,
 published rather than hidden.
+
+## 12. Follow-on decisions (2026-11-28)
+
+Owner: **NO** to a GraphQL age check. `age_gate` stays a browser/SPA mechanism; DNA describes it as
+such. Owner also chose: renumber the duplicate migration 100 to 147, prepare a dry-run cleanup for
+the 22 case-variant aliases, and **leave live data untouched**.
+
+| # | Decision |
+|---|---|
+| D4 | The `enforcement` block is DERIVED from a gate registry. A gate is marked enforced by the package that actually refuses a request; DNA reports only that registry, so a deleted gate cannot keep advertising itself. |
+| D5 | Add `instance_id` to config and DNA. It is an identity, not a posture: it stays constant while MAU and the digest change. Default to the configured host URL so an existing instance has a stable value without a new required key. |
+| D6 | Expose the full policy and enforcement through `StashBoxConfig` GraphQL so the client adapts to config instead of hardcoding the ladder. |
+| D7 | Add `stash-box access explain` with `--mau N` dry-run: print signal, window, boundaries, current tier and which gates are enforced. It is an operator instrument, not a new gate. |
+| D8 | A pinned tier carries `forced_tier_reason` and `forced_tier_until` (RFC3339). Validation refuses a pin without a reason and an expired pin is ignored. DNA publishes the reason and expiry. |
+
+Non-goals for this follow-on: enforcing trust minimums, guest identities/quarantine, jury
+moderation, a rule DSL, hot reload, or per-community policy. Those remain published or planned and
+are listed in the handoff.
+
+Verification added: registry mutation test (removing an enforced gate changes DNA), identity test
+(digest changes across MAU while `instance_id` does not), GraphQL schema introspection plus a
+resolver test, CLI dry-run test proving an MAU value selects a tier without touching the DB, and
+config tests for pin reason/expiry.
