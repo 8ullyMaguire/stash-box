@@ -110,6 +110,10 @@ Implemented in commits `36955ed6` (trust floors) and the guest-identity follow-u
 - `go build ./...`, `gofmt -l`, `go vet` on affected packages: clean.
 - `go test -tags=integration -p 1 -count=1 ./...`: exit 0, 69 ok packages, no FAIL.
 - Frontend `node node_modules/vite/bin/vite.js build`: clean except the known chunk-size warning.
+- Live walk exposed a real defect: guests have VOTE, so `eloMatchup` reached a resolver that assumed
+  a registered user and panicked. RED test
+  `TestEloMatchupRefusesAGuestClearlyInsteadOfPanicking` reproduced it; both Elo entry points now
+  refuse guests by name. Elo stays account-only; edit votes remain the guest write surface.
 
 ## Non-goals / rejected alternatives
 

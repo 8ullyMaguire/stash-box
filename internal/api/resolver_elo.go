@@ -24,6 +24,12 @@ func (r *queryResolver) EloMatchup(ctx context.Context, entityType models.EloEnt
 	}
 
 	user := auth.GetCurrentUser(ctx)
+	if user == nil {
+		// A guest may vote on edits while the tier allows it, but Elo ratings are
+		// attributed to a persistent account. Refuse by name instead of letting a
+		// VOTE role reach a resolver that assumes user.ID exists.
+		return nil, auth.ErrUnauthorized
+	}
 	kind := elo.EntityType(entityType)
 
 	offer, err := r.services.Elo().OfferFor(ctx, user.ID, kind, elo.NewShuffler())
@@ -56,6 +62,9 @@ func (r *queryResolver) EloMatchup(ctx context.Context, entityType models.EloEnt
 
 func (r *mutationResolver) VoteElo(ctx context.Context, input models.EloVoteInput) (*models.EloVoteResult, error) {
 	user := auth.GetCurrentUser(ctx)
+	if user == nil {
+		return nil, auth.ErrUnauthorized
+	}
 	kind := elo.EntityType(input.Matchup.EntityType)
 	if !kind.Valid() {
 		return nil, fmt.Errorf("%w: %q", elo.ErrUnknownEntityType, input.Matchup.EntityType)
