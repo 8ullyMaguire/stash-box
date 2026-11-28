@@ -54,6 +54,19 @@ func TestDNAIdentityIsStableWhilePostureChanges(t *testing.T) {
 	}
 }
 
+func TestDNAPublishesPinReason(t *testing.T) {
+	old := *config.C
+	defer func() { *config.C = old }()
+	config.C.Access.ForcedTier = 1
+	config.C.Access.ForcedTierReason = "incident-2026-11-28"
+	config.C.Access.ForcedTierUntil = "2099-01-01T00:00:00Z"
+
+	fp := (&Service{}).Fingerprint()
+	if !contains(fp.Document, "incident-2026-11-28") {
+		t.Fatalf("pin reason missing from DNA document: %q", fp.Document)
+	}
+}
+
 func TestDNAChangesWhenPolicyChanges(t *testing.T) {
 	old := *config.C
 	defer func() { *config.C = old }()

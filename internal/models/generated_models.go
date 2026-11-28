@@ -2681,6 +2681,14 @@ type StashBoxConfig struct {
 	PublicAccess               bool   `json:"public_access"`
 	AccessTier                 string `json:"access_tier"`
 	Mau                        int    `json:"mau"`
+	InstanceID                 string `json:"instance_id"`
+	AgeGate                    string `json:"age_gate"`
+	ActivitySignal             string `json:"activity_signal"`
+	WindowDays                 int    `json:"window_days"`
+	TierSource                 string `json:"tier_source"`
+	Bounds                     string `json:"bounds"`
+	AccessTiers                string `json:"access_tiers"`
+	Enforcement                string `json:"enforcement"`
 }
 
 type Streak struct {

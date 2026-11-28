@@ -76,6 +76,8 @@ type document struct {
 	WindowDays        int         `json:"window_days"`
 	Signal            string      `json:"activity_signal"`
 	Source            string      `json:"tier_source"`
+	ForcedTierReason  string      `json:"forced_tier_reason,omitempty"`
+	ForcedTierUntil   string      `json:"forced_tier_until,omitempty"`
 	MAU               int64       `json:"mau"`
 	MAUDefinition     string      `json:"mau_definition"`
 	ActiveTier        string      `json:"active_tier"`
@@ -99,6 +101,7 @@ func (s *Service) Fingerprint() Fingerprint {
 		Version: Version, Instance: config.GetHostURL(),
 		InstanceID: instanceID, IdentityDeclared: instanceID != "",
 		WindowDays: rules.WindowDays, Signal: rules.Signal, Source: rules.Source,
+		ForcedTierReason: rules.ForcedReason, ForcedTierUntil: rules.ForcedUntil,
 		MAU: state.MAU, MAUDefinition: definition,
 		ActiveTier: TierName(state.Tier), Boundaries: rules.Boundaries,
 		EmailVerification: config.GetRequireActivation(),

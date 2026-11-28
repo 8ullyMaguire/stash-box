@@ -6,6 +6,7 @@ package access
 import (
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	"github.com/stashapp/stash-box/internal/config"
 )
@@ -43,26 +44,30 @@ func Boundaries() []Boundary {
 }
 
 type Rules struct {
-	Enabled    bool
-	ForcedTier int
-	WindowDays int
-	DwellDays  int
-	Signal     string
-	AgeGate    string
-	Boundaries []Boundary
-	Source     string // computed | forced | frozen
+	Enabled      bool
+	ForcedTier   int
+	ForcedReason string
+	ForcedUntil  string
+	WindowDays   int
+	DwellDays    int
+	Signal       string
+	AgeGate      string
+	Boundaries   []Boundary
+	Source       string // computed | forced | frozen
 }
 
 func CurrentRules() Rules {
 	a := config.GetAccessConfig()
+	forced := config.EffectiveForcedTier(time.Now())
 	source := "computed"
-	if a.ForcedTier >= 0 {
+	if forced >= 0 {
 		source = "forced"
 	} else if !a.Enabled {
 		source = "frozen"
 	}
 	return Rules{
-		Enabled: a.Enabled, ForcedTier: a.ForcedTier,
+		Enabled: a.Enabled, ForcedTier: forced,
+		ForcedReason: a.ForcedTierReason, ForcedUntil: a.ForcedTierUntil,
 		WindowDays: a.WindowDays, DwellDays: a.DwellDays,
 		Signal: a.ActivitySignal, AgeGate: config.GetAgeGate(),
 		Boundaries: Boundaries(), Source: source,

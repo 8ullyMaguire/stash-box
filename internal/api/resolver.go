@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
@@ -175,6 +176,7 @@ func (r *queryResolver) Version(ctx context.Context) (*models.Version, error) {
 }
 
 func (r *queryResolver) GetConfig(ctx context.Context) (*models.StashBoxConfig, error) {
+	rules := access.CurrentRules()
 	return &models.StashBoxConfig{
 		HostURL:                    config.GetHostURL(),
 		RequireInvite:              config.GetRequireInvite(),
@@ -192,5 +194,24 @@ func (r *queryResolver) GetConfig(ctx context.Context) (*models.StashBoxConfig, 
 		PublicAccess:               config.GetPublicAccess(),
 		AccessTier:                 access.TierName(access.Current()),
 		Mau:                        int(access.CurrentState().MAU),
+		InstanceID:                 config.GetInstanceID(),
+		AgeGate:                    rules.AgeGate,
+		ActivitySignal:             rules.Signal,
+		WindowDays:                 rules.WindowDays,
+		TierSource:                 rules.Source,
+		Bounds:                     mustPolicyJSON(access.Boundaries()),
+		AccessTiers:                mustPolicyJSON(access.Policies()),
+		Enforcement:                mustPolicyJSON(access.CurrentEnforcement()),
 	}, nil
+}
+
+// mustPolicyJSON turns config-shaped values into a client-parseable string. A
+// struct of scalars and slices cannot fail to marshal; a panic here is a broken
+// invariant, not an operator error.
+func mustPolicyJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }

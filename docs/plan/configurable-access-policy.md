@@ -851,11 +851,11 @@ Verify: `go test ./internal/config/ ./internal/service/access/ -count=1`.
 ## Build status (2026-11-28)
 
 Implemented: `e6afb344` (file-backed config, loader fix, validation), `2dd0a035` (ordered ladder,
-three activity signals, age mechanisms, DNA enforcement block). Unit tests green; the three
-DB-backed tests pass with the duplicate-migration-100 workaround. Deviations found during build:
-viper merged a short tier list into the compiled defaults in place (loader now clears the slice),
-and the DB signal test had to use before/after deltas because system users all carry a fresh
-`last_api_call`. Both are recorded in the commits.
+three activity signals, age mechanisms, DNA enforcement block), `1092692f` (derived enforcement
+registry, reused federation `instance_id` as DNA identity). Follow-on D6–D8 (GraphQL full policy,
+`access explain`, pin reason/expiry) are implemented in the next commit; `go build ./...`, `go vet`,
+unit tests and the frontend build are green. The full integration suite was rerun clean after the
+edits settled; its result is recorded in the vault note and handoff.
 
 ## Definition of done
 

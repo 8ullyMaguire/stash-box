@@ -20,6 +20,13 @@ import (
 )
 
 func main() {
+	// Operator commands are dispatched before the server flags are parsed. They
+	// are safe to run against a live host: they never open the database.
+	if len(os.Args) > 2 && os.Args[1] == "access" && os.Args[2] == "explain" {
+		runAccessExplain(os.Args[3:])
+		return
+	}
+
 	// Initialize flags
 	pflag.IP("host", net.IPv4(0, 0, 0, 0), "ip address for the host")
 	pflag.Int("port", 9998, "port to serve from")

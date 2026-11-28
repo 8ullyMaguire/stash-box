@@ -14,11 +14,13 @@ import (
 )
 
 type AccessConfig struct {
-	Enabled        bool   `mapstructure:"enabled"`
-	ForcedTier     int    `mapstructure:"forced_tier"`
-	ActivitySignal string `mapstructure:"activity_signal"`
-	WindowDays     int    `mapstructure:"window_days"`
-	DwellDays      int    `mapstructure:"dwell_days"`
+	Enabled          bool   `mapstructure:"enabled"`
+	ForcedTier       int    `mapstructure:"forced_tier"`
+	ForcedTierReason string `mapstructure:"forced_tier_reason"`
+	ForcedTierUntil  string `mapstructure:"forced_tier_until"` // RFC3339
+	ActivitySignal   string `mapstructure:"activity_signal"`
+	WindowDays       int    `mapstructure:"window_days"`
+	DwellDays        int    `mapstructure:"dwell_days"`
 }
 
 // AccessTierConfig is one row of the ladder. The JSON tags make this the exact
@@ -545,6 +547,23 @@ func GetPublicAccess() bool              { return C.PublicAccess }
 func GetAgeGate() string                 { return C.AgeGate }
 func GetAccessConfig() AccessConfig      { return C.Access }
 func GetAccessTiers() []AccessTierConfig { return C.AccessTiers }
+
+// EffectiveForcedTier returns -1 when no pin is active, including when a pin
+// has expired. An expired pin is not an error: it is a temporary override that
+// ended on its own, and the computed tier resumes.
+func EffectiveForcedTier(now time.Time) int {
+	a := C.Access
+	if a.ForcedTier < 0 {
+		return -1
+	}
+	if a.ForcedTierUntil != "" {
+		until, err := time.Parse(time.RFC3339, a.ForcedTierUntil)
+		if err == nil && !now.Before(until) {
+			return -1
+		}
+	}
+	return a.ForcedTier
+}
 
 // GetRequireActivation returns true if new users must validate their email address
 // via activation to create an account.
@@ -1163,8 +1182,9 @@ func GetSimilarVectorDimensions() int {
 // a posture nobody chose.
 func ValidateAccess() error {
 	allowed := map[string]bool{
-		"access.enabled": true, "access.forced_tier": true, "access.activity_signal": true,
-		"access.window_days": true, "access.dwell_days": true,
+		"access.enabled": true, "access.forced_tier": true,
+		"access.forced_tier_reason": true, "access.forced_tier_until": true,
+		"access.activity_signal": true, "access.window_days": true, "access.dwell_days": true,
 	}
 	for _, key := range viper.AllKeys() {
 		key = strings.ToLower(key)
@@ -1220,6 +1240,14 @@ func ValidateAccess() error {
 	}
 	if a.ForcedTier < -1 || a.ForcedTier >= len(C.AccessTiers) {
 		return fmt.Errorf("access.forced_tier = %d; want -1 or 0..%d", a.ForcedTier, len(C.AccessTiers)-1)
+	}
+	if a.ForcedTier >= 0 && strings.TrimSpace(a.ForcedTierReason) == "" {
+		return fmt.Errorf("access.forced_tier >= 0 requires access.forced_tier_reason")
+	}
+	if a.ForcedTierUntil != "" {
+		if _, err := time.Parse(time.RFC3339, a.ForcedTierUntil); err != nil {
+			return fmt.Errorf("access.forced_tier_until = %q; want RFC3339: %w", a.ForcedTierUntil, err)
+		}
 	}
 	switch a.ActivitySignal {
 	case "writes", "api_activity", "signups":

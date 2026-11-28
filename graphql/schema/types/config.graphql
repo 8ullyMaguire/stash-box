@@ -15,4 +15,12 @@ type StashBoxConfig {
   public_access: Boolean!
   access_tier: String!
   mau: Int!
+  instance_id: String!
+  age_gate: String!
+  activity_signal: String!
+  window_days: Int!
+  tier_source: String!
+  bounds: String!
+  access_tiers: String!
+  enforcement: String!
 }

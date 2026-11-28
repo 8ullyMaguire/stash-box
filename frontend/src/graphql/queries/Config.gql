@@ -16,5 +16,13 @@ query Config {
     public_access
     access_tier
     mau
+    instance_id
+    age_gate
+    activity_signal
+    window_days
+    tier_source
+    bounds
+    access_tiers
+    enforcement
   }
 }

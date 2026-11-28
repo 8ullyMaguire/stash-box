@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -59,6 +60,36 @@ func TestInstanceIDIsFileBacked(t *testing.T) {
 	C.InstanceID = "chooser-id"
 	if got := GetInstanceID(); got != "chooser-id" {
 		t.Fatalf("configured instance_id = %q, want chooser-id", got)
+	}
+}
+
+func TestPinRequiresAReason(t *testing.T) {
+	old := *C
+	defer func() { *C = old }()
+	C.Access.ForcedTier = 1
+	C.Access.ForcedTierReason = ""
+	err := ValidateAccess()
+	if err == nil || !strings.Contains(err.Error(), "forced_tier_reason") {
+		t.Fatalf("pin without reason was not refused: %v", err)
+	}
+	C.Access.ForcedTierReason = "incident-2026-11-28"
+	if err := ValidateAccess(); err != nil {
+		t.Fatalf("valid pin refused: %v", err)
+	}
+}
+
+func TestExpiredPinIsIgnored(t *testing.T) {
+	old := *C
+	defer func() { *C = old }()
+	C.Access.ForcedTier = 1
+	C.Access.ForcedTierReason = "incident"
+	C.Access.ForcedTierUntil = "2020-01-01T00:00:00Z"
+	if got := EffectiveForcedTier(time.Now()); got != -1 {
+		t.Fatalf("expired pin = %d, want -1", got)
+	}
+	C.Access.ForcedTierUntil = "2099-01-01T00:00:00Z"
+	if got := EffectiveForcedTier(time.Now()); got != 1 {
+		t.Fatalf("live pin = %d, want 1", got)
 	}
 }
 
