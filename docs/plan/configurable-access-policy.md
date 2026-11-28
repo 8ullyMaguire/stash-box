@@ -719,6 +719,15 @@ Run with the duplicate-migration workaround recorded in `stash-box-integration-d
   then `feat(access): file-backed policy, activity signals and age mechanisms`. Commit the vault note
   separately. Do not push.
 
+## Build status (2026-11-28)
+
+Implemented: `e6afb344` (file-backed config, loader fix, validation), `2dd0a035` (ordered ladder,
+three activity signals, age mechanisms, DNA enforcement block). Unit tests green; the three
+DB-backed tests pass with the duplicate-migration-100 workaround. Deviations found during build:
+viper merged a short tier list into the compiled defaults in place (loader now clears the slice),
+and the DB signal test had to use before/after deltas because system users all carry a fresh
+`last_api_call`. Both are recorded in the commits.
+
 ## Definition of done
 
 - [ ] `go build ./...`, `go vet` on affected packages, `gofmt -l` clean.

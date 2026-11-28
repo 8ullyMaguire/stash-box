@@ -117,11 +117,11 @@ parameterised, so an exact-match blocklist fails — see the 2026-10-04 incident
 | Key | Default | Meaning |
 |---|---|---|
 | `public_access` | `false` | Grant READ to an anonymous HTTP request. This instance sets `true`. Default false so an upgrade does not silently open other instances. |
-| `access_tier_1_at` | 50 | Upward threshold into tier 1. |
-| `access_tier_2_at` | 200 | Upward threshold into tier 2. |
-| `access_tier_1_exit_at` | 40 | Downward threshold out of tier 1. |
-| `access_tier_2_exit_at` | 180 | Downward threshold out of tier 2. |
-| `access_tier_dwell_days` | 7 | Consecutive daily readings before a tier changes. |
+| `access_tiers` | 3 rows | Ordered tier table (`up_at`, `down_at`, per-tier policy). Supersedes the flat keys below; see `SPEC-configurable-access-policy.md`. |
+| `access.enabled` / `access.forced_tier` | `true` / `-1` | Compute normally, or pin one tier. |
+| `access.activity_signal` / `access.window_days` / `access.dwell_days` | `writes` / `30` / `7` | MAU definition and hysteresis window. |
+| `age_gate` | `interstitial` | Browser mechanism: `interstitial`, `sign_in` or `none`. |
+| _(removed)_ `access_tier_1_at`, `access_tier_2_at`, `access_tier_1_exit_at`, `access_tier_2_exit_at`, `access_tier_dwell_days` | — | Original compiled flat thresholds. They no longer exist in code; unknown `access.*` keys are refused at load. |
 | `require_activation` | `false` | Existing email-verification switch. This instance leaves it false; another instance sets true only with SMTP configured. Startup refuses true with empty `email_host`. |
 | `require_invite` | `true` | Existing registration key. Tier 2 ORs it on regardless of this value. |
 | `guest.mau_limit` | 500 | Estate standard's old cap. **Superseded for stash-box** by the tier thresholds; kept in the standard for other sites. |
@@ -195,8 +195,10 @@ is amended to 50/200 for this site only; the standard is not changed globally.
 
 ## 11. Build status (2026-11-28)
 
-Implemented in commits `de8e954e` (state/query/DNA), `e22d9f77` (anonymous read, config, age gate)
-and the DNA/registration phase that follows. Unit tests for config defaults, the ladder, canonical
+Implemented in commits `de8e954e` (state/query/DNA), `e22d9f77` (anonymous read, config, age gate),
+`9742dbc9` (DNA endpoint and tier-2 invite gate), then generalised by `e6afb344` and `2dd0a035`:
+the compiled three-row table was replaced by a file-backed ordered `access_tiers` list, activity
+signals and age-gate mechanisms became configurable, and DNA publishes an `enforcement` block.
 DNA, anonymous READ, the age cookie and `/dna.json` are green; the two DB-backed tests (writers-only
 MAU and tier-2 invite enforcement) pass against `stashbox-pg-r074` on port 5436.
 

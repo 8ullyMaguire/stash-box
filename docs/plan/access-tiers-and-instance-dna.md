@@ -924,11 +924,10 @@ is superseded for this site by 50/200; the standard itself is unchanged.
 
 ```yaml
 public_access: true
-access_tier_1_at: 50
-access_tier_2_at: 200
-access_tier_1_exit_at: 40
-access_tier_2_exit_at: 180
-access_tier_dwell_days: 7
+# The original plan used the five flat keys here. They were replaced by the
+# file-backed policy in SPEC-configurable-access-policy.md; the compiled
+# defaults (open 50/40, accounted 200/180, dwell 7) apply until overridden.
+age_gate: interstitial
 require_activation: false   # no mail transport on this host
 ```
 

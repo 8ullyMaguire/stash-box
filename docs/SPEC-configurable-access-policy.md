@@ -1,6 +1,7 @@
 # SPEC — configurable access policy (2026-11-28)
 
-Status: **adopted, not implemented**. Plan: `docs/plan/configurable-access-policy.md`.
+Status: **adopted and implemented** (2026-11-28). Commits `e6afb344`, `2dd0a035`; plan:
+`docs/plan/configurable-access-policy.md`.
 Owner decisions: `~/secondbrain/10-Projects/2026-11-28-stash-box-access-tiers-and-instance-dna.md`.
 
 ## 0. Problem
