@@ -14,12 +14,11 @@
 // scenes. Scenes reference the other four, and the destination assigns its own
 // ids, so a scene cannot be written before its dependencies are resolved.
 //
-// RE-RUN SAFETY IS PARTIAL, and the difference is not accidental. Tags, sites,
-// studios and performers are deduplicated on their natural key, so a re-run
-// resumes safely. Scenes are NOT deduplicated: the only available key is
-// title+date, and using it would silently drop two genuinely distinct scenes
-// that share both. Re-running with "scenes" in -entities therefore duplicates
-// them. Use -entities to re-run just the entities you need.
+// RE-RUN SAFETY comes from source-qualified identities. Tags, sites, studios and performers also use their
+// natural key on the first run so the 31,743 rows imported before identities existed are adopted rather than
+// duplicated; FansDB always gets its own row, marked in the name. Scenes are NEVER deduplicated by title+date --
+// two distinct scenes can share both -- but they are deduplicated by (source, id), which is the only safe key.
+// A repeat walk creates nothing and, with -images, fetches no image whose source URL is already known.
 package main
 
 import (
@@ -68,7 +67,7 @@ func run() error {
 		syncModes  = flag.String("sync-modes", "", "per-entity sync mode, e.g. performers=upstream-wins (default latest-wins)")
 		syncFull   = flag.Bool("sync-full", false, "ignore the stored watermark and walk the whole source (repair path)")
 		syncMargin = flag.Duration("sync-margin", sdbimport.DefaultSyncMargin, "how far behind the watermark to re-read")
-		images     = flag.Bool("images", false, "with -sync: fetch each record's picture from the source and store it locally")
+		images     = flag.Bool("images", false, "fetch every attached image from the source and store it locally (import and sync)")
 		// Default ZERO, meaning "use content_fetch_min_interval". A flag whose default supplies a value of its
 		// own would decide the interval for every run and make the instance's configured knob unreachable --
 		// the switch would still be in the config file and still be read by the server, and would never govern
@@ -131,6 +130,14 @@ func run() error {
 	imp.DryRun = *dryRun
 	imp.Delay = *delay
 	imp.SetSource(sourceHost())
+	if *images && !*syncRun {
+		f := sdbimport.NewImageFetcher("stash-box-import/1.0 (+" + sourceHost() + ")")
+		f.Interval = config.GetContentFetchMinInterval()
+		if *imageEvery > 0 {
+			f.Interval = *imageEvery
+		}
+		imp.ImageFetcher = f
+	}
 
 	client := sdbimport.NewClient(sourceEndpoint())
 	if apiKey != "" {

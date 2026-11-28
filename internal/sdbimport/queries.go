@@ -150,6 +150,7 @@ query($page: Int!) {
       studio { id name }
       performers { performer { id name } }
       tags { id name }
+      images { url width height }
     }
   }
 }`
@@ -188,6 +189,9 @@ type Scene struct {
 		Performer EntityRef `json:"performer"`
 	} `json:"performers"`
 	Tags []EntityRef `json:"tags"`
+	// Images are the scene's own gallery. Requested because the owner asked for every attached image, not
+	// just the first one; the identity table is what keeps a second walk from fetching them again.
+	Images []SourceImage `json:"images"`
 }
 
 // PerformerRefs flattens the appearance wrapper so callers get plain refs.
@@ -234,7 +238,7 @@ const studioQuery = `
 query($page: Int!) {
   queryStudios(input: {per_page: 5000, page: $page}) {
     count
-    studios { id name urls { url } parent { id name } }
+    studios { id name urls { url } parent { id name } images { url width height } }
   }
 }`
 
@@ -245,7 +249,8 @@ type Studio struct {
 	URLs []struct {
 		URL string `json:"url"`
 	} `json:"urls"`
-	Parent *EntityRef `json:"parent"`
+	Parent *EntityRef    `json:"parent"`
+	Images []SourceImage `json:"images"`
 }
 
 const siteQuery = `

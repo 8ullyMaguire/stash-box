@@ -541,83 +541,17 @@ func (r *Runner) applyAliasAndURLs(p Performer, changes []FieldChange, in *model
 	}
 }
 
-// syncImagesFor is the image pass for ONE record: at most one picture per performer per run.
+// syncImagesFor is the sync path's call into the shared all-images pass.
 //
-// ONE PICTURE, NOT ALL OF THEM, and that is the idempotence rule doing the deciding. The source publishes a
-// gallery; the destination's performer images are a gallery too, but a sync has no way to tell "the picture the
-// row already holds" from "a different picture of the same person" without storing the source's image id
-// somewhere, and there is no column for that. So the rule is the plan's own: an entity that already has an image
-// is skipped BEFORE any HTTP request -- one indexed query per record, no traffic, and the second run fetches
-// nothing. `ImagesAvailable` reports how many the source offered, so "stored one of nine" is visible rather than
-// implied.
-//
-// A refusal is COUNTED AND NAMED, never fatal: a 404 on one performer's picture must not end a walk of a hundred
-// thousand records, and the report says which URL and why.
+// The old rule stored at most one picture and skipped an entity that already had one. That converged, but it
+// could never import a gallery: a second picture is a different picture. The shared pass checks each source URL
+// against import_image_identities BEFORE fetching it, so a repeat run links what it already stored and fetches
+// nothing new.
 func (r *Runner) syncImagesFor(ctx context.Context, p Performer, local *LocalPerformer, er *EntityReport) {
-	if len(p.Images) == 0 {
+	if r.images == nil {
 		return
 	}
-	er.ImagesAvailable += len(p.Images)
-
-	existing, err := r.imp.queries.GetPerformerImages(ctx, local.ID)
-	if err != nil {
-		er.ImagesFailed++
-		er.Errors = append(er.Errors, fmt.Sprintf("reading the images of performer %s: %v", local.ID, err))
-		return
-	}
-	if len(existing) > 0 {
-		er.ImagesSkipped++
-		return
-	}
-
-	// The FIRST source image, which the source orders by its own preference.
-	img := p.Images[0]
-	body, err := r.images.Fetch(ctx, img.URL)
-	if err != nil {
-		if errors.Is(err, ErrImageRefused) {
-			er.ImagesRefused++
-			er.Errors = append(er.Errors, err.Error())
-			return
-		}
-		er.ImagesFailed++
-		er.Errors = append(er.Errors, fmt.Sprintf("fetching %s: %v", img.URL, err))
-		return
-	}
-
-	// Through the service, so the bytes arrive by the same door an upload does: checksum, deduplication against
-	// an image this instance already holds, dimension extraction, the row-written-before-bytes ordering and the
-	// file write are all the destination's own.
-	url := img.URL
-	created, err := r.imp.Factory.Image().Create(ctx, models.ImageCreateInput{
-		URL:   &url,
-		File:  uploadOf(img.URL, body),
-		Types: imageTypesFor(img),
-		Date:  img.Date,
-	})
-	if err != nil {
-		er.ImagesFailed++
-		er.Errors = append(er.Errors, fmt.Sprintf("storing %s: %v", img.URL, err))
-		return
-	}
-	if created == nil || created.ID == uuid.Nil {
-		er.ImagesFailed++
-		er.Errors = append(er.Errors, fmt.Sprintf("storing %s returned no image", img.URL))
-		return
-	}
-
-	// The link is written through the generated query because the service has no operation for it: a performer's
-	// images are set by a performer EDIT in this fork (internal/service/edit/performer.go), and running the edit
-	// pipeline from a sync would mean constructing edit data, casting a vote and waiting for it to apply. The
-	// link table is what the edit path writes in the end; this writes the same row, and says so here rather than
-	// leaving a reader to wonder which path was taken.
-	if _, err := r.imp.queries.CreatePerformerImages(ctx, []queries.CreatePerformerImagesParams{
-		{ImageID: created.ID, PerformerID: local.ID},
-	}); err != nil {
-		er.ImagesFailed++
-		er.Errors = append(er.Errors, fmt.Sprintf("linking %s to performer %s: %v", created.ID, local.ID, err))
-		return
-	}
-	er.ImagesStored++
+	r.imp.syncImagesForEntity(ctx, r.images, "performer", p.ID, local.ID, p.Images, er)
 }
 
 // lookup is the source-record -> local-record function the diff needs.

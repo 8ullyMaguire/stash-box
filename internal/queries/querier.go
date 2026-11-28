@@ -833,7 +833,6 @@ type Querier interface {
 	DeleteScene(ctx context.Context, id uuid.UUID) error
 	DeleteSceneFingerprint(ctx context.Context, arg DeleteSceneFingerprintParams) error
 	DeleteSceneFingerprintsByScene(ctx context.Context, sceneID uuid.UUID) error
-	// Scene images
 	DeleteSceneImages(ctx context.Context, sceneID uuid.UUID) error
 	DeleteScenePerformers(ctx context.Context, sceneID uuid.UUID) error
 	DeleteSceneSnapshot(ctx context.Context, id uuid.UUID) error
@@ -1882,6 +1881,8 @@ type Querier interface {
 	// struct keeps them apart.
 	GetReviewAverage(ctx context.Context, arg GetReviewAverageParams) (GetReviewAverageRow, error)
 	GetSceneFingerprintScenes(ctx context.Context, fingerprintIds []int) ([]GetSceneFingerprintScenesRow, error)
+	// Scene images
+	GetSceneImages(ctx context.Context, sceneID uuid.UUID) ([]uuid.UUID, error)
 	GetScenePerformers(ctx context.Context, sceneID uuid.UUID) ([]GetScenePerformersRow, error)
 	GetScenePhashSeeds(ctx context.Context, sceneID uuid.UUID) ([]GetScenePhashSeedsRow, error)
 	// Reads one scene's search row, for the tests that assert what the triggers

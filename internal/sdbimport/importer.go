@@ -36,6 +36,9 @@ type Importer struct {
 	// behaviour", which only the old tests use; production always has one.
 	Identity *IdentityStore
 
+	// ImageFetcher is set when -images is requested. The same fetcher serves the import and sync paths.
+	ImageFetcher *ImageFetcher
+
 	Stats  map[string]*Stats
 	DryRun bool
 	Delay  time.Duration

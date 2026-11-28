@@ -230,11 +230,9 @@ func (q *Queries) DeleteScene(ctx context.Context, id uuid.UUID) error {
 }
 
 const deleteSceneImages = `-- name: DeleteSceneImages :exec
-
 DELETE FROM scene_images WHERE scene_id = $1
 `
 
-// Scene images
 func (q *Queries) DeleteSceneImages(ctx context.Context, sceneID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteSceneImages, sceneID)
 	return err
@@ -571,6 +569,32 @@ func (q *Queries) FindScenesByFullFingerprintsWithHash(ctx context.Context, arg 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getSceneImages = `-- name: GetSceneImages :many
+
+SELECT image_id FROM scene_images WHERE scene_id = $1
+`
+
+// Scene images
+func (q *Queries) GetSceneImages(ctx context.Context, sceneID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, getSceneImages, sceneID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var image_id uuid.UUID
+		if err := rows.Scan(&image_id); err != nil {
+			return nil, err
+		}
+		items = append(items, image_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

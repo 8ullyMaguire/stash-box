@@ -245,6 +245,7 @@ func (i *Importer) ImportStudios(r *Resolver) error {
 			return err
 		} else if ok {
 			r.AddStudio(trimmed(s.Name), bound)
+			i.importImagesFor(i.Ctx, "studio", s.ID, bound, s.Images)
 			st.Skipped++
 			return nil
 		}
@@ -260,6 +261,7 @@ func (i *Importer) ImportStudios(r *Resolver) error {
 					return err
 				}
 				r.AddStudio(existing.Name, existing.ID)
+				i.importImagesFor(i.Ctx, "studio", s.ID, existing.ID, s.Images)
 				st.Skipped++
 				return nil
 			}
@@ -293,6 +295,7 @@ func (i *Importer) ImportStudios(r *Resolver) error {
 			return err
 		}
 		r.AddStudio(trimmed(s.Name), created.ID)
+		i.importImagesFor(i.Ctx, "studio", s.ID, created.ID, s.Images)
 		st.Created++
 		return nil
 	})
@@ -337,6 +340,7 @@ func (i *Importer) ImportPerformers(r *Resolver, limit int) error {
 			return err
 		} else if ok {
 			r.AddPerformer(trimmed(p.Name), bound)
+			i.importImagesFor(i.Ctx, "performer", p.ID, bound, p.Images)
 			st.Skipped++
 			return nil
 		}
@@ -359,6 +363,7 @@ func (i *Importer) ImportPerformers(r *Resolver, limit int) error {
 					return err
 				}
 				r.AddPerformer(existing.Name, existing.ID)
+				i.importImagesFor(i.Ctx, "performer", p.ID, existing.ID, p.Images)
 				if len(matches) > 1 {
 					st.drop("performer.ambiguous_match", trimmed(p.Name))
 				}
@@ -382,6 +387,7 @@ func (i *Importer) ImportPerformers(r *Resolver, limit int) error {
 			return err
 		}
 		r.AddPerformer(trimmed(p.Name), created.ID)
+		i.importImagesFor(i.Ctx, "performer", p.ID, created.ID, p.Images)
 		st.Created++
 		return nil
 	})
@@ -404,9 +410,10 @@ func (i *Importer) ImportScenes(r *Resolver, limit int) error {
 		s := rec.(Scene)
 		st := i.stats("scenes")
 
-		if _, ok, err := i.identityFor(i.Ctx, "scene", s.ID); err != nil {
+		if bound, ok, err := i.identityFor(i.Ctx, "scene", s.ID); err != nil {
 			return err
 		} else if ok {
+			i.importImagesFor(i.Ctx, "scene", s.ID, bound, s.Images)
 			st.Skipped++
 			return nil
 		}
@@ -434,6 +441,7 @@ func (i *Importer) ImportScenes(r *Resolver, limit int) error {
 		if err := i.bindIdentity(i.Ctx, "scene", s.ID, created.ID); err != nil {
 			return err
 		}
+		i.importImagesFor(i.Ctx, "scene", s.ID, created.ID, s.Images)
 		st.Created++
 		return nil
 	})

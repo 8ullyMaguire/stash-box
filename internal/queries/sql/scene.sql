@@ -274,6 +274,9 @@ SELECT sqlc.embed(P), "as" FROM scene_performers SP JOIN performers P ON SP.perf
 
 -- Scene images
 
+-- name: GetSceneImages :many
+SELECT image_id FROM scene_images WHERE scene_id = $1;
+
 -- name: DeleteSceneImages :exec
 DELETE FROM scene_images WHERE scene_id = $1;
 
