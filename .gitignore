@@ -67,3 +67,6 @@ __pycache__/
 
 # local dev/live-verify config (holds a db password)
 .config-dev/
+
+# generated performer ranking export (regenerate with scripts/rank-female-performers-bow.py)
+/data/female-performers-bow-ranked.csv
