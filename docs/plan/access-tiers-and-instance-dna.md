@@ -29,6 +29,21 @@ is an expected result to be observed at implementation time.
 - Frontend build: `node node_modules/vite/bin/vite.js build` (hoisted linker; `pnpm build` is wrong).
 - Never `git add -A`; stage named paths.
 
+## Migration 100 collision (resolved 2026-11-28)
+
+Two features claim version 100: the older `100_bounty_pricing_audit` and the newer
+`100_performer_aliases_case_insensitive`. The deployed DB was inspected before renumbering:
+`schema_migrations = 145|f`, `bounty_pricing_audit` exists, and the live alias index is still
+`performer_aliases_performer_id_alias_key` (case-sensitive). Therefore version 100 belongs to the
+bounty audit and the alias migration is renumbered to **147**. No live data is changed by this
+decision.
+
+Preflight found 22 performer aliases whose lower-cased spellings collide for one performer.
+Migration 147 deliberately aborts on them. Script `scripts/merge-case-variant-aliases.sh` prints
+the deterministic merge plan (keep the `C`-collation smallest spelling) by default and only writes
+with an explicit `--apply`; it was NOT applied. Evidence:
+`docs/evidence/2026-11-28-migration-147-preflight.md`.
+
 ## Phase 0 — measure the baseline (done during planning)
 
 Commands actually run on 2026-11-28 and their output:
